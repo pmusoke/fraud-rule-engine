@@ -46,6 +46,8 @@ public class TransactionReplayIntegrationTest {
     @Transactional
     void shouldCompleteReplayClaimAfterSuccessfulTransactionEvaluation() {
 
+        String replayAttemptId = "test-replay-attempt-001";
+
         TransactionRequestDto transactionDto = new TransactionRequestDto();
 
         transactionDto.setTransactionId("TXN-REPLAY-TEST-001");
@@ -55,11 +57,15 @@ public class TransactionReplayIntegrationTest {
         transactionDto.setTransactionType(TransactionType.TRANSFER);
         transactionDto.setTimestamp(Instant.now());
 
-        DltReplayRequest claim = new DltReplayRequest("TXN-REPLAY-TEST-001", 0, 14L, ReplayStatus.PUBLISHED, Instant.now(), Instant.now(), null);
+        DltReplayRequest claim = new DltReplayRequest("TXN-REPLAY-TEST-001", 0, 14L, ReplayStatus.CLAIMED, Instant.now(), Instant.now(), null);
 
         DltReplayRequest savedClaim = dltReplayClaimService.claim(claim);
 
-        transactionService.createTransaction(transactionDto, Instant.now());
+        dltReplayClaimService.assignReplayAttemptId(savedClaim.getId(), replayAttemptId);
+
+        dltReplayClaimService.markPublished(savedClaim.getId());
+
+        transactionService.createTransaction(transactionDto, Instant.now(), replayAttemptId);
 
         entityManager.flush();
         entityManager.clear();

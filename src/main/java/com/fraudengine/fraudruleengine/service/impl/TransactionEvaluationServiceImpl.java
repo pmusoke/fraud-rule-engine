@@ -30,10 +30,15 @@ import java.util.concurrent.Executor;
 import org.springframework.beans.factory.annotation.Qualifier;
 import java.util.concurrent.CompletionException;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import static com.fraudengine.fraudruleengine.mapper.TransactionEvaluationMapper.mapToTransactionEvaluationDto;
 
 @Service
 public class TransactionEvaluationServiceImpl implements TransactionEvaluationService {
+
+    private static final Logger log = LoggerFactory.getLogger(TransactionEvaluationServiceImpl.class);
 
     private final TransactionEvaluationRepository transactionEvaluationRepository;
     private final RuleRepository ruleRepository;
@@ -59,6 +64,12 @@ public class TransactionEvaluationServiceImpl implements TransactionEvaluationSe
 
         // fetch the list of active rules
         List<Rule> activeRules = ruleRepository.findRulesByActive(true);
+
+        log.atDebug()
+                .addKeyValue("event", "TRANSACTION_EVALUATION_STARTED")
+                .addKeyValue("transactionId", transaction.getTransactionId())
+                .addKeyValue("activeRuleCount", activeRules.size())
+                .log("Starting transaction fraud evaluation");
 
         TransactionEvaluationInput transactionEvaluationInput = prepareTransactionInput(transaction);
 
@@ -118,6 +129,15 @@ public class TransactionEvaluationServiceImpl implements TransactionEvaluationSe
             try {
                 ruleEvaluationOutcome = future.join();
             } catch (CompletionException e) {
+
+                log.atError()
+                        .addKeyValue("event", "RULE_EVALUATION_FAILED")
+                        .addKeyValue("transactionId", transaction.getTransactionId())
+                        .addKeyValue("ruleId", ruleEvaluationInput.ruleId())
+                        .addKeyValue("ruleVersion", ruleEvaluationInput.ruleVersionNumber())
+                        .setCause(e.getCause())
+                        .log("Rule evaluation failed");
+
                 throw new IllegalStateException("Failed to evaluate rule: " + ruleEvaluationInput.name(), e.getCause());
             }
 
@@ -174,6 +194,15 @@ public class TransactionEvaluationServiceImpl implements TransactionEvaluationSe
 
         // evaluation has been successfull
         transaction.setEvaluationStatus(EvaluationStatus.COMPLETED);
+
+        log.atInfo()
+                .addKeyValue("event", "TRANSACTION_EVALUATION_COMPLETED")
+                .addKeyValue("transactionId", transaction.getTransactionId())
+                .addKeyValue("fraudScore", savedTransactionEvaluation.getFraudScore())
+                .addKeyValue("flagged", savedTransactionEvaluation.isFlagged())
+                .addKeyValue("decisionReason", savedTransactionEvaluation.getDecisionReason().name())
+                .addKeyValue("rulesEvaluated", activeRules.size())
+                .log("Transaction fraud evaluation completed");
 
         // return the TransactionEvaluationDto
         return mapToTransactionEvaluationDto(savedTransactionEvaluation);

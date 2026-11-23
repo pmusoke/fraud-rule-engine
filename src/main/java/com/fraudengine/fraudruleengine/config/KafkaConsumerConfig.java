@@ -1,6 +1,7 @@
 package com.fraudengine.fraudruleengine.config;
 
 import com.fraudengine.fraudruleengine.exception.TransactionConflictException;
+import com.fraudengine.fraudruleengine.exception.TransactionValidationException;
 import org.apache.kafka.common.header.internals.RecordHeaders;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -91,6 +92,8 @@ public class KafkaConsumerConfig {
             // classify the failure be checking the exception and its underlying cause
             if (hasCause(exception, TransactionConflictException.class)) {
                 failureReason = "TRANSACTION_CONFLICT";
+            } else if (hasCause(exception,TransactionValidationException.class)) {
+                failureReason = "INVALID_TRANSACTION";
             } else if (hasCause(exception, JacksonException.class)) {
                 failureReason = "INVALID_JSON";
             } else if (hasCause(exception, SQLTransientConnectionException.class)) {
@@ -153,7 +156,7 @@ public class KafkaConsumerConfig {
         DefaultErrorHandler errorHandler = new DefaultErrorHandler(recoverer, fixedBackOff);
 
         // if its a transaction conflict exception or invalid json dont retry processing
-        errorHandler.addNotRetryableExceptions(TransactionConflictException.class, JacksonException.class);
+        errorHandler.addNotRetryableExceptions(TransactionConflictException.class, JacksonException.class, TransactionValidationException.class);
 
         return errorHandler;
     }

@@ -38,8 +38,13 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 @Service
 public class DltReprocessingServiceImpl implements DltReprocessingService {
+
+    private static final Logger log = LoggerFactory.getLogger(DltReprocessingServiceImpl.class);
 
     private final ConsumerFactory<String, String> consumerFactory;
     private final KafkaTemplate<String, String> kafkaTemplate;
@@ -110,7 +115,13 @@ public class DltReprocessingServiceImpl implements DltReprocessingService {
                     // the failure reason is obtained, and this is converted from bytes back to String
                     String failureReason = new String(failureReasonHeader.value(), StandardCharsets.UTF_8);
 
-                    System.out.println("Failure Reason: " + failureReason);
+                    log.atInfo()
+                            .addKeyValue("event", "DLT_REPLAY_REQUESTED")
+                            .addKeyValue("dltPartition", partition)
+                            .addKeyValue("dltOffset", offset)
+                            .addKeyValue("failureReason", failureReason)
+                            .log("DLT record retrieved for replay");
+
 
                     // if the failure reason is not Database unavailable, this DLT record is not eligible for
                     // replay, and an exception is thrown.
@@ -118,7 +129,11 @@ public class DltReprocessingServiceImpl implements DltReprocessingService {
                         throw new IllegalStateException("DLT record is not eligible for replay: " + failureReason);
                     }
 
-                    System.out.println("DLT record is potentially eligible for replay");
+                    log.atInfo()
+                            .addKeyValue("event", "DLT_REPLAY_ELIGIBLE")
+                            .addKeyValue("dltPartition", partition)
+                            .addKeyValue("dltOffset", offset)
+                            .log("DLT record passed failure-reason eligibility check");
 
                     // the kakfa record value is being obtained into a json node, so that individual json properties
                     // can be inspected without deserializing the whole record into a transactionDto
@@ -140,7 +155,12 @@ public class DltReprocessingServiceImpl implements DltReprocessingService {
                     // once the above validation passes, we can extract the transaction id from the transactionIdNode
                     String transactionId = transactionIdNode.asString();
 
-                    System.out.println("Transaction ID: " + transactionId);
+                    log.atInfo()
+                            .addKeyValue("event", "DLT_REPLAY_TRANSACTION_IDENTIFIED")
+                            .addKeyValue("transactionId", transactionId)
+                            .addKeyValue("dltPartition", partition)
+                            .addKeyValue("dltOffset", offset)
+                            .log("Transaction identified from DLT record");
 
                     try {
                         // basic PostgreSQL query to see if it can be executed. if query successful, the application
@@ -152,7 +172,11 @@ public class DltReprocessingServiceImpl implements DltReprocessingService {
                             throw new IllegalStateException("Database health check returned an unexpected result");
                         }
 
-                        System.out.println("Database is available");
+                        log.atInfo()
+                                .addKeyValue("event", "DLT_REPLAY_DATABASE_AVAILABLE")
+                                .addKeyValue("dltPartition", partition)
+                                .addKeyValue("dltOffset", offset)
+                                .log("Database health check passed for DLT replay");
                     } catch (DataAccessException exception) {
                         // if PostgresSQL unavailable, stop the replay of the transaction
                         throw new IllegalStateException("Cannot replay transaction: database is unavailable", exception);
@@ -175,9 +199,13 @@ public class DltReprocessingServiceImpl implements DltReprocessingService {
                         // if the claim does exist, retrieve the claim
                         DltReplayRequest claim = existingClaim.get();
 
-                        System.out.println("Existing replay claim found");
-                        System.out.println("Claim ID: " + claim.getId());
-                        System.out.println("Replay status: " + claim.getReplayStatus());
+                        log.atInfo()
+                                .addKeyValue("event", "DLT_REPLAY_CLAIM_FOUND")
+                                .addKeyValue("claimId", claim.getId())
+                                .addKeyValue("replayStatus", claim.getReplayStatus().name())
+                                .addKeyValue("dltPartition", partition)
+                                .addKeyValue("dltOffset", offset)
+                                .log("Existing DLT replay claim found");
 
                         // if the claims partition and offset differs from that of the requests(DLTs), throw an exception
                         if (!claim.getDltPartition().equals(consumerRecord.partition()) || !claim.getDltOffset().equals(consumerRecord.offset())) {
@@ -241,7 +269,13 @@ public class DltReprocessingServiceImpl implements DltReprocessingService {
                         // saving the replay claim to postgres
                         savedClaim = dltReplayClaimService.claim(dltReplayRequest);
 
-                        System.out.println("Replay claim saved with ID: " + savedClaim.getId());
+                        log.atInfo()
+                                .addKeyValue("event", "DLT_REPLAY_CLAIM_CREATED")
+                                .addKeyValue("claimId", savedClaim.getId())
+                                .addKeyValue("dltPartition", partition)
+                                .addKeyValue("dltOffset", offset)
+                                .addKeyValue("replayStatus", savedClaim.getReplayStatus().name())
+                                .log("New DLT replay claim created");
 
                     } catch(DataIntegrityViolationException exception) {
                         // throw a conflict response when database constraints are violated, such as another request
@@ -289,8 +323,14 @@ public class DltReprocessingServiceImpl implements DltReprocessingService {
         // retreive the publication result, otherwise an exception is thrown
         SendResult<String, String> result = future.get(10, TimeUnit.SECONDS);
 
-        System.out.println("Kafka acknowledged replay publication");
-        System.out.println("Published offset: " + result.getRecordMetadata().offset());
+        log.atInfo()
+                .addKeyValue("event", "DLT_REPLAY_PUBLISHED")
+                .addKeyValue("claimId", claimId)
+                .addKeyValue("transactionId", transactionId)
+                .addKeyValue("kafkaTopic", result.getRecordMetadata().topic())
+                .addKeyValue("kafkaPartition", result.getRecordMetadata().partition())
+                .addKeyValue("kafkaOffset", result.getRecordMetadata().offset())
+                .log("DLT replay publication acknowledged by Kafka");
 
         dltReplayClaimService.markPublished(claimId);
     }

@@ -24,6 +24,9 @@ import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import static com.fraudengine.fraudruleengine.mapper.RuleMapper.mapToRule;
 import static com.fraudengine.fraudruleengine.mapper.RuleMapper.mapToRuleDto;
 import static com.fraudengine.fraudruleengine.mapper.RuleVersionMapper.mapToRuleVersionDto;
@@ -31,6 +34,9 @@ import static com.fraudengine.fraudruleengine.mapper.RuleMapper.mapToRuleRespons
 
 @Service
 public class RuleServiceImpl implements RuleService {
+
+    private static final Logger log = LoggerFactory.getLogger(RuleServiceImpl.class);
+
     private final RuleRepository ruleRepository;
     private final RuleValidator ruleValidator;
     private final RuleVersionRepository ruleVersionRepository;
@@ -76,6 +82,14 @@ public class RuleServiceImpl implements RuleService {
         RuleVersion ruleVersion = new RuleVersion(savedRule, savedRule.getVersionNumber(), savedRule.getName(), savedRule.getRuleType(), savedRule.getWeight(), savedRule.isActive(), copiedConditions, now, createdBy, authentication.getToken().getClaimAsString("preferred_username"), "Initial rule creation", RuleChangeType.CREATED);
 
         ruleVersionRepository.save(ruleVersion);
+
+        log.atInfo()
+                .addKeyValue("event", "RULE_CREATED")
+                .addKeyValue("ruleId", savedRule.getId())
+                .addKeyValue("ruleVersion", savedRule.getVersionNumber())
+                .addKeyValue("ruleType", savedRule.getRuleType().name())
+                .addKeyValue("active", savedRule.isActive())
+                .log("Rule creation and version snapshot saved");
 
 
         // return the saved entity as a dto
@@ -134,6 +148,14 @@ public class RuleServiceImpl implements RuleService {
 
         // versions should match
         if (!currentVersion.equals(expectedVersion)) {
+
+            log.atWarn()
+                    .addKeyValue("event", "RULE_VERSION_CONFLICT")
+                    .addKeyValue("ruleId", ruleId)
+                    .addKeyValue("expectedVersion", expectedVersion)
+                    .addKeyValue("currentVersion", currentVersion)
+                    .log("Rule update rejected due to version conflict");
+
             throw new RuleVersionConflictException("Rule version conflict. Expected version: " + expectedVersion + ", current version: " + currentVersion);
         }
 
@@ -168,6 +190,15 @@ public class RuleServiceImpl implements RuleService {
         RuleVersion ruleVersion = new RuleVersion(rule, rule.getVersionNumber(), rule.getName(), rule.getRuleType(), rule.getWeight(), rule.isActive(), copiedConditions, now, updatedBy, authentication.getToken().getClaimAsString("preferred_username"), "Rule configuration updated", RuleChangeType.UPDATED);
 
         ruleVersionRepository.save(ruleVersion);
+
+        log.atInfo()
+                .addKeyValue("event", "RULE_UPDATED")
+                .addKeyValue("ruleId", rule.getId())
+                .addKeyValue("previousVersion", currentVersion)
+                .addKeyValue("newVersion", rule.getVersionNumber())
+                .addKeyValue("ruleType", rule.getRuleType().name())
+                .addKeyValue("active", rule.isActive())
+                .log("Rule update and version snapshot saved");
 
         return mapToRuleResponseDto(rule);
 

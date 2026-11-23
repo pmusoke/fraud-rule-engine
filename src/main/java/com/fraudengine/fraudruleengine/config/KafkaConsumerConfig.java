@@ -1,5 +1,6 @@
 package com.fraudengine.fraudruleengine.config;
 
+import com.fraudengine.fraudruleengine.exception.RuleEvaluationException;
 import com.fraudengine.fraudruleengine.exception.TransactionConflictException;
 import com.fraudengine.fraudruleengine.exception.TransactionValidationException;
 import org.apache.kafka.common.header.internals.RecordHeaders;
@@ -98,6 +99,8 @@ public class KafkaConsumerConfig {
                 failureReason = "INVALID_JSON";
             } else if (hasCause(exception, SQLTransientConnectionException.class)) {
                 failureReason = "DATABASE_UNAVAILABLE";
+            } else if (hasCause(exception, RuleEvaluationException.class)) {
+                failureReason = "RULE_EVALUATION_FAILED";
             }
 
             // adding to the empty header, why the transaction failed, and converting that reason into bytes

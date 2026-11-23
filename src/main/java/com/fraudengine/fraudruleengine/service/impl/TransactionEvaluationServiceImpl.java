@@ -4,6 +4,7 @@ import com.fraudengine.fraudruleengine.dto.TransactionEvaluationDto;
 import com.fraudengine.fraudruleengine.enums.DecisionReason;
 import com.fraudengine.fraudruleengine.enums.EvaluationStatus;
 import com.fraudengine.fraudruleengine.enums.RuleType;
+import com.fraudengine.fraudruleengine.exception.RuleEvaluationException;
 import com.fraudengine.fraudruleengine.models.EvaluationRuleResult;
 import com.fraudengine.fraudruleengine.models.Rule;
 import com.fraudengine.fraudruleengine.models.Transaction;
@@ -138,7 +139,7 @@ public class TransactionEvaluationServiceImpl implements TransactionEvaluationSe
                         .setCause(e.getCause())
                         .log("Rule evaluation failed");
 
-                throw new IllegalStateException("Failed to evaluate rule: " + ruleEvaluationInput.name(), e.getCause());
+                throw new RuleEvaluationException("Failed to evaluate rule: " + ruleEvaluationInput.name(), e.getCause());
             }
 
             if (ruleEvaluationOutcome.weightApplied() != null) {

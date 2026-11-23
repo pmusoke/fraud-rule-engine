@@ -3,6 +3,7 @@ package com.fraudengine.fraudruleengine.ruleengine;
 import com.fraudengine.fraudruleengine.dto.TransactionEvaluationDto;
 import com.fraudengine.fraudruleengine.enums.DecisionReason;
 import com.fraudengine.fraudruleengine.enums.RuleType;
+import com.fraudengine.fraudruleengine.exception.RuleEvaluationException;
 import com.fraudengine.fraudruleengine.models.EvaluationRuleResult;
 import com.fraudengine.fraudruleengine.models.Rule;
 import com.fraudengine.fraudruleengine.models.Transaction;
@@ -159,7 +160,7 @@ public class TransactionEvaluationServiceImplTest {
 
         when(ruleEvaluator.evaluate(any(), any())).thenThrow(new IllegalStateException("Simulated rule failure"));
 
-        IllegalStateException exception = assertThrows(IllegalStateException.class, () -> transactionEvaluationService.evaluateTransaction(transaction));
+        RuleEvaluationException exception = assertThrows(RuleEvaluationException.class, () -> transactionEvaluationService.evaluateTransaction(transaction));
 
         assertEquals("Failed to evaluate rule: High Value Transaction", exception.getMessage());
 

@@ -3,6 +3,7 @@ package com.fraudengine.fraudruleengine.ruleengine;
 import com.fraudengine.fraudruleengine.config.KafkaConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.producer.ProducerRecord;
+import com.fraudengine.fraudruleengine.exception.RuleEvaluationException;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -66,6 +67,59 @@ public class KafkaConsumerConfigTest {
 
         assertEquals("DATABASE_UNAVAILABLE", failureReason);
 
+    }
+
+    @Test
+    void shouldClassifyRuleEvaluationFailureWhenPublishingToDlt() {
+
+        KafkaTemplate<String, String> kafkaTemplate = mock(KafkaTemplate.class);
+
+        KafkaConsumerConfig consumerConfig = new KafkaConsumerConfig();
+
+        DeadLetterPublishingRecoverer recoverer =
+                consumerConfig.deadLetterPublishingRecoverer(kafkaTemplate);
+
+        ConsumerRecord<String, String> failedRecord = new ConsumerRecord<>(
+                "fraud-transactions",
+                0,
+                11L,
+                "TXN-TEST-002",
+                "{\"transactionId\":\"TXN-TEST-002\"}"
+        );
+
+        RuleEvaluationException ruleException = new RuleEvaluationException(
+                "Failed to evaluate rule: High Value Transaction",
+                new IllegalStateException("Simulated rule failure")
+        );
+
+        ListenerExecutionFailedException listenerException =
+                new ListenerExecutionFailedException(
+                        "Transaction processing failed",
+                        ruleException
+                );
+
+        when(kafkaTemplate.send(any(ProducerRecord.class)))
+                .thenReturn(CompletableFuture.completedFuture(null));
+
+        recoverer.accept(failedRecord, null, listenerException);
+
+        ArgumentCaptor<ProducerRecord<String, String>> captor =
+                ArgumentCaptor.forClass(ProducerRecord.class);
+
+        verify(kafkaTemplate).send(captor.capture());
+
+        ProducerRecord<String, String> publishedRecord = captor.getValue();
+
+        assertEquals("fraud-transactions.DLT", publishedRecord.topic());
+
+        assertNotNull(publishedRecord.headers().lastHeader("failure-reason"));
+
+        String failureReason = new String(
+                publishedRecord.headers().lastHeader("failure-reason").value(),
+                StandardCharsets.UTF_8
+        );
+
+        assertEquals("RULE_EVALUATION_FAILED", failureReason);
     }
 
 }

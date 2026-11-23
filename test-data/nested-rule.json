@@ -1,0 +1,37 @@
+
+{
+  "name": "High Value And (Uganda Or USD)",
+  "ruleType": "SOFT",
+  "weight": 40,
+  "active": true,
+  "conditions": {
+    "type": "GROUP",
+    "operator": "AND",
+    "children": [
+      {
+        "type": "CONDITION",
+        "field": "amount",
+        "operator": "GT",
+        "value": 25000
+      },
+      {
+        "type": "GROUP",
+        "operator": "OR",
+        "children": [
+          {
+            "type": "CONDITION",
+            "field": "country",
+            "operator": "EQ",
+            "value": "UG"
+          },
+          {
+            "type": "CONDITION",
+            "field": "currency",
+            "operator": "EQ",
+            "value": "USD"
+          }
+        ]
+      }
+    ]
+  }
+}

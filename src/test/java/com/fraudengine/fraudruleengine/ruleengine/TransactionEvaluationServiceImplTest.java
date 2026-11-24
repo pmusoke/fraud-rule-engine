@@ -1,7 +1,9 @@
 package com.fraudengine.fraudruleengine.ruleengine;
 
 import com.fraudengine.fraudruleengine.dto.TransactionEvaluationDto;
+import com.fraudengine.fraudruleengine.enums.Country;
 import com.fraudengine.fraudruleengine.enums.DecisionReason;
+import com.fraudengine.fraudruleengine.enums.EvaluationStatus;
 import com.fraudengine.fraudruleengine.enums.RuleType;
 import com.fraudengine.fraudruleengine.exception.RuleEvaluationException;
 import com.fraudengine.fraudruleengine.models.EvaluationRuleResult;
@@ -13,13 +15,22 @@ import com.fraudengine.fraudruleengine.repository.RuleRepository;
 import com.fraudengine.fraudruleengine.repository.TransactionEvaluationRepository;
 import com.fraudengine.fraudruleengine.service.impl.TransactionEvaluationServiceImpl;
 import com.fraudengine.fraudruleengine.snapshots.RuleSnapshot;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
+import org.springframework.test.util.ReflectionTestUtils;
 import tools.jackson.databind.ObjectMapper;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Executor;
+import java.util.stream.Stream;
 
 import static org.mockito.Mockito.*;
 
@@ -28,29 +39,298 @@ import static org.junit.jupiter.api.Assertions.*;
 
 public class TransactionEvaluationServiceImplTest {
 
-    @Test
-    void shouldRetrieveActiveRules() {
+    private static final boolean MATCHED = true;
+    private static final boolean NOT_MATCHED = false;
 
-        //create a mocked repository
-        RuleRepository ruleRepository = mock(RuleRepository.class);
+    private static final String TRANSACTION_ID = "TXN-001";
 
-        // create 2 rules
-        Rule ruleOne = new Rule();
-        ruleOne.setName("High Value Transaction");
+    private TransactionEvaluationRepository transactionEvaluationRepository;
+    private RuleRepository ruleRepository;
+    private EvaluationRuleResultRepository evaluationRuleResultRepository;
+    private TransactionEvaluationServiceImpl transactionEvaluationService;
+    private Transaction transaction;
 
-        Rule ruleTwo = new Rule();
-        ruleTwo.setName("Suspicious Country");
+    @BeforeEach
+    void setUp() {
 
-        // tell mockito what to return
-        when(ruleRepository.findRulesByActive(true)).thenReturn(List.of(ruleOne, ruleTwo));
+        transactionEvaluationRepository = mock(TransactionEvaluationRepository.class);
+        ruleRepository = mock(RuleRepository.class);
+        evaluationRuleResultRepository = mock(EvaluationRuleResultRepository.class);
 
-        // get the list of rules
-        List<Rule> rules = ruleRepository.findRulesByActive(true);
+        // real evaluator and mapper, synchronous executor for deterministic business logic tests
+        Executor synchronousExecutor = Runnable::run;
 
-        // verify that the list contains 2 rules
-        assertEquals(2, rules.size());
+        transactionEvaluationService = new TransactionEvaluationServiceImpl(
+                transactionEvaluationRepository,
+                ruleRepository,
+                new RuleEvaluator(),
+                evaluationRuleResultRepository,
+                new ObjectMapper(),
+                synchronousExecutor
+        );
 
+        when(transactionEvaluationRepository.save(any(TransactionEvaluation.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        // every test evaluates a transaction of 30000
+        transaction = new Transaction();
+        transaction.setTransactionId(TRANSACTION_ID);
+        transaction.setAmount(new BigDecimal("30000"));
     }
+
+
+    // ---------------------------------------------------------------------
+    // No active rules
+    // ---------------------------------------------------------------------
+
+    @Test
+    void shouldNotFlagTransactionWhenNoActiveRules() {
+
+        when(ruleRepository.findRulesByActive(true)).thenReturn(List.of());
+
+        TransactionEvaluationDto transactionEvaluationDto = transactionEvaluationService.evaluateTransaction(transaction);
+
+        TransactionEvaluation capturedEvaluation = captureSavedEvaluation();
+
+        assertDecision(transactionEvaluationDto, capturedEvaluation, 0, false, DecisionReason.BELOW_THRESHOLD);
+
+        assertTrue(capturedEvaluation.getEvaluationRuleResultList().isEmpty());
+
+        assertTrue(captureSavedRuleResults().isEmpty());
+    }
+
+
+    // ---------------------------------------------------------------------
+    // Soft rule scoring (threshold is 70, inclusive)
+    // ---------------------------------------------------------------------
+
+    static Stream<Arguments> softRuleScenarios() {
+        return Stream.of(
+                Arguments.of("no soft rules match",
+                        List.of(
+                                soft(30, amountAbove(50000), NOT_MATCHED, 0),
+                                soft(40, amountAbove(50000), NOT_MATCHED, 0)),
+                        0, false, DecisionReason.BELOW_THRESHOLD),
+
+                Arguments.of("one matching soft rule",
+                        List.of(
+                                soft(30, amountAbove(25000), MATCHED, 30)),
+                        30, false, DecisionReason.BELOW_THRESHOLD),
+
+                Arguments.of("multiple matching soft rules below threshold",
+                        List.of(
+                                soft(20, amountAbove(25000), MATCHED, 20),
+                                soft(30, amountAbove(25000), MATCHED, 30)),
+                        50, false, DecisionReason.BELOW_THRESHOLD),
+
+                Arguments.of("matching and non-matching soft rules",
+                        List.of(
+                                soft(30, amountAbove(25000), MATCHED, 30),
+                                soft(45, amountAbove(50000), NOT_MATCHED, 0),
+                                soft(25, amountAbove(25000), MATCHED, 25)),
+                        55, false, DecisionReason.BELOW_THRESHOLD),
+
+                Arguments.of("score of 69 is just below threshold",
+                        List.of(
+                                soft(40, amountAbove(25000), MATCHED, 40),
+                                soft(29, amountAbove(25000), MATCHED, 29)),
+                        69, false, DecisionReason.BELOW_THRESHOLD),
+
+                Arguments.of("score of exactly 70 reaches threshold",
+                        List.of(
+                                soft(40, amountAbove(25000), MATCHED, 40),
+                                soft(30, amountAbove(25000), MATCHED, 30)),
+                        70, true, DecisionReason.SCORE_THRESHOLD_EXCEEDED),
+
+                Arguments.of("score of 71 is above threshold",
+                        List.of(
+                                soft(40, amountAbove(25000), MATCHED, 40),
+                                soft(31, amountAbove(25000), MATCHED, 31)),
+                        71, true, DecisionReason.SCORE_THRESHOLD_EXCEEDED)
+        );
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("softRuleScenarios")
+    void shouldDecideFromSoftRuleScore(String scenario, List<RuleCase> ruleCases, int expectedScore, boolean expectedFlagged, DecisionReason expectedReason) {
+
+        assertScenario(ruleCases, expectedScore, expectedFlagged, expectedReason);
+    }
+
+
+    // ---------------------------------------------------------------------
+    // Hard rule precedence
+    // ---------------------------------------------------------------------
+
+    static Stream<Arguments> hardRuleScenarios() {
+        return Stream.of(
+                Arguments.of("non-matching hard rule",
+                        List.of(
+                                hard(amountAbove(50000), NOT_MATCHED)),
+                        0, false, DecisionReason.BELOW_THRESHOLD),
+
+                Arguments.of("matching hard rule with matching soft rules below threshold",
+                        List.of(
+                                hard(amountAbove(25000), MATCHED),
+                                soft(20, amountAbove(25000), MATCHED, 20)),
+                        20, true, DecisionReason.HARD_RULE_MATCH),
+
+                Arguments.of("matching hard rule with matching soft rules above threshold",
+                        List.of(
+                                soft(40, amountAbove(25000), MATCHED, 40),
+                                soft(35, amountAbove(25000), MATCHED, 35),
+                                hard(amountAbove(25000), MATCHED)),
+                        75, true, DecisionReason.HARD_RULE_MATCH),
+
+                Arguments.of("non-matching hard rule with matching soft rules above threshold",
+                        List.of(
+                                hard(amountAbove(50000), NOT_MATCHED),
+                                soft(40, amountAbove(25000), MATCHED, 40),
+                                soft(35, amountAbove(25000), MATCHED, 35)),
+                        75, true, DecisionReason.SCORE_THRESHOLD_EXCEEDED)
+        );
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("hardRuleScenarios")
+    void shouldApplyHardRulePrecedence(String scenario, List<RuleCase> ruleCases, int expectedScore, boolean expectedFlagged, DecisionReason expectedReason) {
+
+        assertScenario(ruleCases, expectedScore, expectedFlagged, expectedReason);
+    }
+
+
+    // ---------------------------------------------------------------------
+    // Versioned rule snapshots
+    // ---------------------------------------------------------------------
+
+    @Test
+    void shouldRecordVersionedSnapshotForEveryEvaluatedRule() {
+
+        transaction.setCountry(Country.ZA);
+
+        // hard rule at version 3: amount > 25000 AND (country = ZA OR country = NG)
+        Condition amountCondition = new Condition("amount", "GT", 25000);
+        Condition southAfricaCondition = new Condition("country", "EQ", "ZA");
+        Condition nigeriaCondition = new Condition("country", "EQ", "NG");
+        ConditionGroup countryGroup = new ConditionGroup("OR", new ArrayList<>(List.of(southAfricaCondition, nigeriaCondition)));
+        ConditionGroup hardConditions = new ConditionGroup("AND", new ArrayList<>(List.of(amountCondition, countryGroup)));
+
+        Rule hardRule = rule(301L, "High Value From Watched Country", RuleType.HARD, null, 3, hardConditions);
+
+        // soft rule at version 1
+        Condition softConditions = new Condition("amount", "GT", 50000);
+        Rule softRule = rule(302L, "Very High Value", RuleType.SOFT, 25, 1, softConditions);
+
+        when(ruleRepository.findRulesByActive(true)).thenReturn(List.of(hardRule, softRule));
+
+        transactionEvaluationService.evaluateTransaction(transaction);
+
+        TransactionEvaluation capturedEvaluation = captureSavedEvaluation();
+        List<EvaluationRuleResult> capturedRuleResults = capturedEvaluation.getEvaluationRuleResultList();
+
+        assertEquals(2, capturedRuleResults.size());
+
+        EvaluationRuleResult hardResult = capturedRuleResults.get(0);
+        assertSame(hardRule, hardResult.getRule());
+        assertEquals(3, hardResult.getRuleVersionNumber());
+        assertTrue(hardResult.isMatched());
+        assertNull(hardResult.getWeightApplied());
+
+        RuleSnapshot hardSnapshot = hardResult.getRuleSnapshot();
+        assertEquals(301L, hardSnapshot.getId());
+        assertEquals("High Value From Watched Country", hardSnapshot.getName());
+        assertEquals(RuleType.HARD, hardSnapshot.getRuleType());
+        assertNull(hardSnapshot.getWeight());
+        assertTrue(hardSnapshot.isActive());
+
+        EvaluationRuleResult softResult = capturedRuleResults.get(1);
+        assertSame(softRule, softResult.getRule());
+        assertEquals(1, softResult.getRuleVersionNumber());
+        assertFalse(softResult.isMatched());
+        assertEquals(0, softResult.getWeightApplied());
+
+        RuleSnapshot softSnapshot = softResult.getRuleSnapshot();
+        assertEquals(302L, softSnapshot.getId());
+        assertEquals("Very High Value", softSnapshot.getName());
+        assertEquals(RuleType.SOFT, softSnapshot.getRuleType());
+        assertEquals(25, softSnapshot.getWeight());
+        assertTrue(softSnapshot.isActive());
+
+        // the snapshot holds an independent deep copy of the nested conditions
+        ConditionGroup snapshotRoot = assertInstanceOf(ConditionGroup.class, hardSnapshot.getConditions());
+        assertNotSame(hardConditions, snapshotRoot);
+        assertEquals("AND", snapshotRoot.getOperator());
+        assertEquals(2, snapshotRoot.getChildren().size());
+
+        Condition snapshotAmount = assertInstanceOf(Condition.class, snapshotRoot.getChildren().get(0));
+        assertNotSame(amountCondition, snapshotAmount);
+        assertEquals("amount", snapshotAmount.getField());
+        assertEquals("GT", snapshotAmount.getOperator());
+        assertEquals(25000, snapshotAmount.getValue());
+
+        ConditionGroup snapshotCountryGroup = assertInstanceOf(ConditionGroup.class, snapshotRoot.getChildren().get(1));
+        assertNotSame(countryGroup, snapshotCountryGroup);
+        assertEquals("OR", snapshotCountryGroup.getOperator());
+        assertEquals(2, snapshotCountryGroup.getChildren().size());
+
+        Condition snapshotSouthAfrica = assertInstanceOf(Condition.class, snapshotCountryGroup.getChildren().get(0));
+        assertEquals("country", snapshotSouthAfrica.getField());
+        assertEquals("EQ", snapshotSouthAfrica.getOperator());
+        assertEquals("ZA", snapshotSouthAfrica.getValue());
+
+        Condition snapshotNigeria = assertInstanceOf(Condition.class, snapshotCountryGroup.getChildren().get(1));
+        assertEquals("country", snapshotNigeria.getField());
+        assertEquals("EQ", snapshotNigeria.getOperator());
+        assertEquals("NG", snapshotNigeria.getValue());
+
+        // editing the live rule after evaluation must not rewrite the recorded snapshot
+        hardConditions.setOperator("OR");
+        amountCondition.setValue(99999);
+        southAfricaCondition.setValue("US");
+
+        assertEquals("AND", snapshotRoot.getOperator());
+        assertEquals(25000, snapshotAmount.getValue());
+        assertEquals("ZA", snapshotSouthAfrica.getValue());
+
+        // the same results that are attached to the evaluation are persisted
+        assertEquals(capturedRuleResults, captureSavedRuleResults());
+    }
+
+
+    // ---------------------------------------------------------------------
+    // Active rule retrieval and repository interactions
+    // ---------------------------------------------------------------------
+
+    @Test
+    void shouldEvaluateEveryRuleReturnedByActiveRuleQuery() {
+
+        Rule ruleOne = rule(401L, "High Value Transaction", RuleType.HARD, null, 1, amountAbove(50000));
+        Rule ruleTwo = rule(402L, "Medium Value Transaction", RuleType.SOFT, 20, 2, amountAbove(25000));
+        Rule ruleThree = rule(403L, "Large Value Transaction", RuleType.SOFT, 30, 1, amountAbove(40000));
+
+        when(ruleRepository.findRulesByActive(true)).thenReturn(List.of(ruleOne, ruleTwo, ruleThree));
+
+        transactionEvaluationService.evaluateTransaction(transaction);
+
+        // the service asks only for active rules, persists the evaluation, then persists the rule results
+        InOrder inOrder = inOrder(ruleRepository, transactionEvaluationRepository, evaluationRuleResultRepository);
+        inOrder.verify(ruleRepository).findRulesByActive(true);
+        inOrder.verify(transactionEvaluationRepository).save(any(TransactionEvaluation.class));
+        inOrder.verify(evaluationRuleResultRepository).saveAll(anyList());
+
+        verifyNoMoreInteractions(ruleRepository, transactionEvaluationRepository, evaluationRuleResultRepository);
+
+        // every returned rule is evaluated exactly once, in the order returned
+        List<EvaluationRuleResult> savedRuleResults = captureSavedRuleResults();
+        assertEquals(3, savedRuleResults.size());
+        assertSame(ruleOne, savedRuleResults.get(0).getRule());
+        assertSame(ruleTwo, savedRuleResults.get(1).getRule());
+        assertSame(ruleThree, savedRuleResults.get(2).getRule());
+    }
+
+
+    // ---------------------------------------------------------------------
+    // Existing tests
+    // ---------------------------------------------------------------------
 
     @Test
     void shouldEvaluateTransaction() {
@@ -171,5 +451,132 @@ public class TransactionEvaluationServiceImplTest {
         verify(transactionEvaluationRepository, never()).save(any(TransactionEvaluation.class));
 
         verify(evaluationRuleResultRepository, never()).saveAll(anyList());
+
+        // a failed evaluation must not mark the transaction as completed
+        assertEquals(EvaluationStatus.PENDING, transaction.getEvaluationStatus());
+    }
+
+
+    // ---------------------------------------------------------------------
+    // Test helpers
+    // ---------------------------------------------------------------------
+
+    /**
+     * One rule in a scenario, with its expected outcome stated explicitly
+     * rather than derived from the rule's weight or type.
+     */
+    record RuleCase(RuleType ruleType, Integer weight, RuleNode conditions, boolean expectedMatched, Integer expectedWeightApplied) {
+
+        @Override
+        public String toString() {
+            return ruleType + (weight == null ? "" : "(" + weight + ")") + (expectedMatched ? " matched" : " not matched");
+        }
+    }
+
+    private static RuleCase soft(int weight, RuleNode conditions, boolean expectedMatched, int expectedWeightApplied) {
+        return new RuleCase(RuleType.SOFT, weight, conditions, expectedMatched, expectedWeightApplied);
+    }
+
+    private static RuleCase hard(RuleNode conditions, boolean expectedMatched) {
+        return new RuleCase(RuleType.HARD, null, conditions, expectedMatched, null);
+    }
+
+    // the evaluated transaction amount is 30000
+    private static Condition amountAbove(int threshold) {
+        return new Condition("amount", "GT", threshold);
+    }
+
+    private static Rule rule(Long id, String name, RuleType ruleType, Integer weight, int versionNumber, RuleNode conditions) {
+        Rule rule = new Rule(name, ruleType, weight, true, conditions);
+        rule.setVersionNumber(versionNumber);
+
+        // id is database generated and has no setter
+        ReflectionTestUtils.setField(rule, "id", id);
+
+        return rule;
+    }
+
+    private void assertScenario(List<RuleCase> ruleCases, int expectedScore, boolean expectedFlagged, DecisionReason expectedReason) {
+
+        List<Rule> rules = new ArrayList<>();
+        for (int i = 0; i < ruleCases.size(); i++) {
+            RuleCase ruleCase = ruleCases.get(i);
+            rules.add(rule(100L + i, "Rule " + (i + 1), ruleCase.ruleType(), ruleCase.weight(), i + 1, ruleCase.conditions()));
+        }
+
+        when(ruleRepository.findRulesByActive(true)).thenReturn(rules);
+
+        TransactionEvaluationDto transactionEvaluationDto = transactionEvaluationService.evaluateTransaction(transaction);
+
+        TransactionEvaluation capturedEvaluation = captureSavedEvaluation();
+
+        assertDecision(transactionEvaluationDto, capturedEvaluation, expectedScore, expectedFlagged, expectedReason);
+
+        List<EvaluationRuleResult> capturedRuleResults = capturedEvaluation.getEvaluationRuleResultList();
+        assertEquals(ruleCases.size(), capturedRuleResults.size(), "one result per evaluated rule");
+
+        for (int i = 0; i < ruleCases.size(); i++) {
+            assertRuleResult(capturedRuleResults.get(i), capturedEvaluation, rules.get(i), ruleCases.get(i));
+        }
+
+        assertEquals(capturedRuleResults, captureSavedRuleResults());
+    }
+
+    private void assertDecision(TransactionEvaluationDto transactionEvaluationDto, TransactionEvaluation capturedEvaluation, int expectedScore, boolean expectedFlagged, DecisionReason expectedReason) {
+
+        // returned DTO
+        assertEquals(TRANSACTION_ID, transactionEvaluationDto.getTransactionId());
+        assertEquals(expectedScore, transactionEvaluationDto.getFraudScore());
+        assertEquals(expectedFlagged, transactionEvaluationDto.isFlagged());
+        assertEquals(expectedReason, transactionEvaluationDto.getDecisionReason());
+
+        // persisted entity
+        assertSame(transaction, capturedEvaluation.getTransaction());
+        assertEquals(expectedScore, capturedEvaluation.getFraudScore());
+        assertEquals(expectedFlagged, capturedEvaluation.isFlagged());
+        assertEquals(expectedReason, capturedEvaluation.getDecisionReason());
+        assertNotNull(capturedEvaluation.getEvaluatedAt());
+        assertFalse(capturedEvaluation.getEvaluatedAt().isAfter(LocalDateTime.now()));
+
+        assertEquals(EvaluationStatus.COMPLETED, transaction.getEvaluationStatus());
+    }
+
+    private void assertRuleResult(EvaluationRuleResult result, TransactionEvaluation capturedEvaluation, Rule rule, RuleCase ruleCase) {
+
+        String description = rule.getName() + " [" + ruleCase + "]";
+
+        assertSame(capturedEvaluation, result.getTransactionEvaluation(), description);
+        assertSame(rule, result.getRule(), description);
+        assertEquals(ruleCase.expectedMatched(), result.isMatched(), description);
+        assertEquals(ruleCase.expectedWeightApplied(), result.getWeightApplied(), description);
+        assertEquals(rule.getVersionNumber(), result.getRuleVersionNumber(), description);
+
+        RuleSnapshot snapshot = result.getRuleSnapshot();
+        assertNotNull(snapshot, description);
+        assertEquals(rule.getId(), snapshot.getId(), description);
+        assertEquals(rule.getName(), snapshot.getName(), description);
+        assertEquals(ruleCase.ruleType(), snapshot.getRuleType(), description);
+        assertEquals(ruleCase.weight(), snapshot.getWeight(), description);
+        assertTrue(snapshot.isActive(), description);
+
+        Condition snapshotCondition = assertInstanceOf(Condition.class, snapshot.getConditions(), description);
+        Condition ruleCondition = (Condition) rule.getConditions();
+        assertNotSame(ruleCondition, snapshotCondition, description);
+        assertEquals(ruleCondition.getField(), snapshotCondition.getField(), description);
+        assertEquals(ruleCondition.getOperator(), snapshotCondition.getOperator(), description);
+        assertEquals(ruleCondition.getValue(), snapshotCondition.getValue(), description);
+    }
+
+    private TransactionEvaluation captureSavedEvaluation() {
+        ArgumentCaptor<TransactionEvaluation> evaluationCaptor = ArgumentCaptor.forClass(TransactionEvaluation.class);
+        verify(transactionEvaluationRepository).save(evaluationCaptor.capture());
+        return evaluationCaptor.getValue();
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<EvaluationRuleResult> captureSavedRuleResults() {
+        ArgumentCaptor<List<EvaluationRuleResult>> resultsCaptor = ArgumentCaptor.forClass(List.class);
+        verify(evaluationRuleResultRepository).saveAll(resultsCaptor.capture());
+        return resultsCaptor.getValue();
     }
 }

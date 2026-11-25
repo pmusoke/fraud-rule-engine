@@ -13,29 +13,38 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
 
-        // this turns a validated jwt into an authenticated spring security principal with authorities
         JwtAuthenticationConverter jwtConverter = new JwtAuthenticationConverter();
 
-        // this allows Spring Security to interpret RULE_ADMIN and RULE_VIEWER from JWTs realm_access.roles
         jwtConverter.setJwtGrantedAuthoritiesConverter(new KeycloakRoleConverter());
 
         http
                 .csrf(csrf -> csrf.disable())
                 .authorizeHttpRequests(auth -> auth
 
+                        // Swagger documentation
+                        .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**")
+                        .permitAll()
 
-                        .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
-
-
-                        .requestMatchers(HttpMethod.GET, "/api/v1/rules/**")
                         // RULE_ADMIN and RULE_VIEWER can retrieve fraud rules
+                        .requestMatchers(HttpMethod.GET, "/api/v1/rules/**")
                         .hasAnyRole("RULE_ADMIN", "RULE_VIEWER")
-                        .requestMatchers(HttpMethod.POST, "/api/v1/rules")
+
                         // Only RULE_ADMIN can create fraud rules
+                        .requestMatchers(HttpMethod.POST, "/api/v1/rules")
                         .hasRole("RULE_ADMIN")
+
                         // Only RULE_ADMIN can update fraud rules
                         .requestMatchers(HttpMethod.PUT, "/api/v1/rules/**")
                         .hasRole("RULE_ADMIN")
+
+                        // Only FRAUD_ANALYST can access individual rule results
+                        .requestMatchers("/api/v1/transactions/*/evaluation/rule-results")
+                        .hasRole("FRAUD_ANALYST")
+
+                        // EVALUATION_VIEWER and FRAUD_ANALYST can access overall evaluations
+                        .requestMatchers("/api/v1/transactions/*/evaluation")
+                        .hasAnyRole("EVALUATION_VIEWER", "FRAUD_ANALYST")
+
                         .anyRequest().authenticated()
                 )
                 .oauth2ResourceServer(oauth2 -> oauth2
@@ -45,6 +54,5 @@ public class SecurityConfig {
                 );
 
         return http.build();
-
     }
 }

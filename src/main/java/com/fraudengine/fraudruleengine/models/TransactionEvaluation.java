@@ -8,14 +8,16 @@ import java.util.ArrayList;
 import java.util.List;
 
 @Entity
-@Table(name = "transaction_evaluations")
+@Table(name = "transaction_evaluations", uniqueConstraints = {
+        @UniqueConstraint(name="uk_transaction_evaluations_transaction_id", columnNames = "transaction_id" )
+})
 public class TransactionEvaluation {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @ManyToOne
-    @JoinColumn(name="transaction_id", nullable = false)
+    @OneToOne
+    @JoinColumn(name="transaction_id", nullable = false, unique = true)
     private Transaction transaction;
 
     @Column(nullable = false)

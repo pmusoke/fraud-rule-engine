@@ -15,6 +15,9 @@ import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import static com.fraudengine.fraudruleengine.mapper.TransactionEvaluationMapper.mapToTransactionEvaluationDto;
 import static com.fraudengine.fraudruleengine.mapper.EvaluationRuleResultMapper.mapToEvaluationRuleResultDto;
 
@@ -24,6 +27,7 @@ public class TransactionEvaluationQueryServiceImpl implements TransactionEvaluat
 
     private final TransactionEvaluationRepository transactionEvaluationRepository;
     private final EvaluationRuleResultRepository evaluationRuleResultRepository;
+    private static final Logger log = LoggerFactory.getLogger(TransactionEvaluationQueryServiceImpl.class);
 
     public TransactionEvaluationQueryServiceImpl(TransactionEvaluationRepository transactionEvaluationRepository, EvaluationRuleResultRepository evaluationRuleResultRepository) {
         this.transactionEvaluationRepository = transactionEvaluationRepository;
@@ -36,7 +40,15 @@ public class TransactionEvaluationQueryServiceImpl implements TransactionEvaluat
 
         TransactionEvaluation transactionEvaluation = findEvaluationOrThrow(transactionId);
 
-        return mapToTransactionEvaluationDto(transactionEvaluation);
+        TransactionEvaluationDto transactionEvaluationDto = mapToTransactionEvaluationDto(transactionEvaluation);
+
+        log.atDebug()
+                .addKeyValue("event", "TRANSACTION_EVALUATION_RETRIEVED")
+                .addKeyValue("transactionId", transactionId)
+                .addKeyValue("evaluationId", transactionEvaluation.getId())
+                .log("Transaction evaluation retrieved");
+
+        return transactionEvaluationDto;
     }
 
     @Override
@@ -46,7 +58,16 @@ public class TransactionEvaluationQueryServiceImpl implements TransactionEvaluat
 
         List<EvaluationRuleResult> evaluationRuleResults = evaluationRuleResultRepository.findEvaluationRuleResultsByTransactionEvaluation_Id(transactionEvaluation.getId());
 
-        return evaluationRuleResults.stream().map(evaluationRuleResult -> mapToEvaluationRuleResultDto(evaluationRuleResult)).collect(Collectors.toList());
+        List<EvaluationRuleResultDto> evaluationRuleResultDtos = evaluationRuleResults.stream().map(evaluationRuleResult -> mapToEvaluationRuleResultDto(evaluationRuleResult)).collect(Collectors.toList());
+
+        log.atDebug()
+                .addKeyValue("event", "EVALUATION_RULE_RESULTS_RETRIEVED")
+                .addKeyValue("transactionId", transactionId)
+                .addKeyValue("evaluationId", transactionEvaluation.getId())
+                .addKeyValue("ruleResultCount", evaluationRuleResults.size())
+                .log("Evaluation rule results retrieved");
+
+        return evaluationRuleResultDtos;
     }
 
     private TransactionEvaluation findEvaluationOrThrow(String transactionId) {
@@ -56,6 +77,10 @@ public class TransactionEvaluationQueryServiceImpl implements TransactionEvaluat
                         .findTransactionEvaluationByTransaction_TransactionId(transactionId);
 
         if (transactionEvaluationOptional.isEmpty()) {
+            log.atDebug()
+                    .addKeyValue("event", "TRANSACTION_EVALUATION_NOT_FOUND")
+                    .addKeyValue("transactionId", transactionId)
+                    .log("Transaction evaluation not found");
             throw new TransactionEvaluationNotFoundException("TransactionEvaluation could not be found with transactionId: " + transactionId);
         }
 

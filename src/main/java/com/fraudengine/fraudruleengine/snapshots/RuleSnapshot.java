@@ -3,6 +3,8 @@ package com.fraudengine.fraudruleengine.snapshots;
 import com.fraudengine.fraudruleengine.enums.RuleType;
 import com.fraudengine.fraudruleengine.ruleengine.RuleNode;
 
+import java.util.Objects;
+
 
 public class RuleSnapshot {
 
@@ -71,5 +73,27 @@ public class RuleSnapshot {
 
     public void setConditions(RuleNode conditions) {
         this.conditions = conditions;
+    }
+
+    // Implements structural equality so that Hibernate can compare JSONB objects by their contents rather than object
+    // identity. prevents unnecessary database updates during dirty checking
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) {
+            return true;
+        }
+
+        if (!(o instanceof RuleSnapshot other)) {
+            return false;
+        }
+
+        return Objects.equals(id, other.id) && Objects.equals(name, other.name) && ruleType == other.ruleType && Objects.equals(weight, other.weight) && active == other.active && Objects.equals(conditions, other.conditions);
+    }
+
+    // Generates a hash code based on the same fields used in equals(), ensuring compliance with Java's equals/hashCode
+    // contract
+    @Override
+    public int hashCode() {
+        return Objects.hash(id, name, ruleType, weight, active, conditions);
     }
 }

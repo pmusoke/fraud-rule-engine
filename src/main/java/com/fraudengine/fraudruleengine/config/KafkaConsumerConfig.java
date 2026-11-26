@@ -41,9 +41,6 @@ public class KafkaConsumerConfig {
     @Value("${spring.kafka.consumer.group-id}")
     private String groupId;
 
-    // the supervisor tells the workers to collect parcels automatically
-    @Value("${spring.kafka.listener.auto-startup:true}")
-    private boolean kafkaListenerAutoStartup;
 
     @Bean
     public Map<String, Object> consumerConfig() {
@@ -187,7 +184,7 @@ public class KafkaConsumerConfig {
         factory.setCommonErrorHandler(defaultErrorHandler);
 
         // if the superviosor/listener container should start automatically
-        factory.setAutoStartup(kafkaListenerAutoStartup);
+        factory.setAutoStartup(false);
         return factory;
     }
 
@@ -203,7 +200,7 @@ public class KafkaConsumerConfig {
         factory.setCommonErrorHandler(dltErrorHandler);
 
         // if the superviosor/listener container should start automatically
-        factory.setAutoStartup(kafkaListenerAutoStartup);
+        factory.setAutoStartup(false);
 
         return factory;
     }

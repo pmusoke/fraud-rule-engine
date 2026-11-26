@@ -25,6 +25,17 @@ public class SecurityConfig {
                         .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**")
                         .permitAll()
 
+                        // Allow unauthenticated application health checks
+                        .requestMatchers(HttpMethod.GET,
+                                "/actuator/health",
+                                "/actuator/health/liveness",
+                                "/actuator/health/readiness")
+                        .permitAll()
+
+                        // Restrict access to other Actuator endpoints
+                        .requestMatchers("/actuator/**")
+                        .denyAll()
+
                         // RULE_ADMIN and RULE_VIEWER can retrieve fraud rules
                         .requestMatchers(HttpMethod.GET, "/api/v1/rules/**")
                         .hasAnyRole("RULE_ADMIN", "RULE_VIEWER")

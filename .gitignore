@@ -55,3 +55,11 @@ frauddb_schema.sql
 ### Application logs ###
 *.log
 logs/
+
+### Python performance testing ###
+.venv/
+__pycache__/
+*.pyc
+
+# Generated performance test results
+performance-tests/results/

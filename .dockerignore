@@ -15,4 +15,5 @@ frauddb_schema.sql
 
 docker/
 compose.yaml
-test-data/
+
+performance-tests/

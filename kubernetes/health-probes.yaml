@@ -4,7 +4,7 @@
 
 startupProbe:
   httpGet:
-    path: /actuator/health/readiness
+    path: /readyz
     port: 8080
   initialDelaySeconds: 5
   periodSeconds: 5
@@ -13,7 +13,7 @@ startupProbe:
 
 livenessProbe:
   httpGet:
-    path: /actuator/health/liveness
+    path: /livez
     port: 8080
   periodSeconds: 10
   timeoutSeconds: 2
@@ -21,7 +21,7 @@ livenessProbe:
 
 readinessProbe:
   httpGet:
-    path: /actuator/health/readiness
+    path: /readyz
     port: 8080
   periodSeconds: 10
   timeoutSeconds: 5

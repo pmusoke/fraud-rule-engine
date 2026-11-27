@@ -5,6 +5,7 @@ import com.fraudengine.fraudruleengine.enums.DecisionReason;
 import com.fraudengine.fraudruleengine.enums.EvaluationStatus;
 import com.fraudengine.fraudruleengine.enums.RuleType;
 import com.fraudengine.fraudruleengine.exception.RuleEvaluationException;
+import com.fraudengine.fraudruleengine.metrics.FraudMetrics;
 import com.fraudengine.fraudruleengine.models.EvaluationRuleResult;
 import com.fraudengine.fraudruleengine.models.Rule;
 import com.fraudengine.fraudruleengine.models.Transaction;
@@ -21,6 +22,8 @@ import com.fraudengine.fraudruleengine.service.TransactionEvaluationService;
 import com.fraudengine.fraudruleengine.snapshots.RuleSnapshot;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.LocalDateTime;
@@ -47,14 +50,16 @@ public class TransactionEvaluationServiceImpl implements TransactionEvaluationSe
     private final EvaluationRuleResultRepository evaluationRuleResultRepository;
     private final ObjectMapper objectMapper;
     private final Executor ruleEvaluationExecutor;
+    private final FraudMetrics fraudMetrics;
 
-    public TransactionEvaluationServiceImpl(TransactionEvaluationRepository transactionEvaluationRepository, RuleRepository ruleRepository, RuleEvaluator ruleEvaluator, EvaluationRuleResultRepository evaluationRuleResultRepository, ObjectMapper objectMapper,@Qualifier("ruleEvaluationExecutor") Executor ruleEvaluationExecutor) {
+    public TransactionEvaluationServiceImpl(TransactionEvaluationRepository transactionEvaluationRepository, RuleRepository ruleRepository, RuleEvaluator ruleEvaluator, EvaluationRuleResultRepository evaluationRuleResultRepository, ObjectMapper objectMapper,@Qualifier("ruleEvaluationExecutor") Executor ruleEvaluationExecutor, FraudMetrics fraudMetrics) {
         this.transactionEvaluationRepository = transactionEvaluationRepository;
         this.ruleRepository = ruleRepository;
         this.ruleEvaluator = ruleEvaluator;
         this.evaluationRuleResultRepository = evaluationRuleResultRepository;
         this.objectMapper = objectMapper;
         this.ruleEvaluationExecutor = ruleEvaluationExecutor;
+        this.fraudMetrics = fraudMetrics;
 
 
     }
@@ -62,6 +67,9 @@ public class TransactionEvaluationServiceImpl implements TransactionEvaluationSe
     @Override
     @Transactional
     public TransactionEvaluationDto evaluateTransaction(Transaction transaction) {
+
+        // measurement of evaluation
+        long startTimeNanos = System.nanoTime();
 
         // fetch the list of active rules
         List<Rule> activeRules = ruleRepository.findRulesByActive(true);
@@ -195,6 +203,29 @@ public class TransactionEvaluationServiceImpl implements TransactionEvaluationSe
 
         // evaluation has been successfull
         transaction.setEvaluationStatus(EvaluationStatus.COMPLETED);
+
+        // measurement of evaluation
+        long durationNanos = System.nanoTime() - startTimeNanos;
+
+        boolean flagged = savedTransactionEvaluation.isFlagged();
+
+        TransactionSynchronizationManager.registerSynchronization(
+                new TransactionSynchronization() {
+
+                    @Override
+                    public void afterCommit() {
+                        try {
+                            fraudMetrics.recordSuccessfulEvaluation(
+                                    flagged, durationNanos);
+                        } catch (RuntimeException e) {
+                            log.atError()
+                                    .addKeyValue("event", "METRIC_RECORDING_FAILED")
+                                    .setCause(e)
+                                    .log("Failed to record transaction evaluation metrics");
+                        }
+                    }
+                }
+        );
 
         log.atInfo()
                 .addKeyValue("event", "TRANSACTION_EVALUATION_COMPLETED")

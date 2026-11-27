@@ -10,6 +10,7 @@ import com.fraudengine.fraudruleengine.enums.EvaluationStatus;
 import com.fraudengine.fraudruleengine.enums.TransactionType;
 import com.fraudengine.fraudruleengine.exception.RuleEvaluationException;
 import com.fraudengine.fraudruleengine.exception.TransactionConflictException;
+import com.fraudengine.fraudruleengine.metrics.FraudMetrics;
 import com.fraudengine.fraudruleengine.models.Transaction;
 import com.fraudengine.fraudruleengine.record.TransactionCreationResultRecord;
 import com.fraudengine.fraudruleengine.repository.TransactionRepository;
@@ -44,14 +45,16 @@ public class TransactionServiceImplTest {
     private TransactionEvaluationService transactionEvaluationService;
     private DltReplayClaimService dltReplayClaimService;
     private TransactionServiceImpl transactionService;
+    private FraudMetrics fraudMetrics;
 
     @BeforeEach
     void setUp() {
         transactionRepository = mock(TransactionRepository.class);
         transactionEvaluationService = mock(TransactionEvaluationService.class);
         dltReplayClaimService = mock(DltReplayClaimService.class);
+        fraudMetrics = mock(FraudMetrics.class);
 
-        transactionService = new TransactionServiceImpl(transactionRepository, transactionEvaluationService, dltReplayClaimService);
+        transactionService = new TransactionServiceImpl(transactionRepository, transactionEvaluationService, dltReplayClaimService, fraudMetrics);
     }
 
 
@@ -522,6 +525,7 @@ public class TransactionServiceImplTest {
 
         // the response is built after evaluation
         assertResponse(result.transactionResponseDto(), RECEIVED_AT, EvaluationStatus.COMPLETED);
+        verifyNoInteractions(fraudMetrics);
     }
 
     @Test
@@ -541,6 +545,7 @@ public class TransactionServiceImplTest {
         verify(transactionRepository, never()).save(any());
         verifyNoInteractions(transactionEvaluationService);
         verify(dltReplayClaimService).markCompleted(TRANSACTION_ID, null);
+        verify(fraudMetrics).recordDuplicateTransaction();
     }
 
     /**
@@ -567,6 +572,7 @@ public class TransactionServiceImplTest {
         verify(transactionRepository, never()).save(any());
         verifyNoInteractions(transactionEvaluationService);
         verify(dltReplayClaimService, never()).markCompleted(any(), any());
+        verify(fraudMetrics).recordDuplicateTransaction();
     }
 
     @Test
@@ -587,6 +593,7 @@ public class TransactionServiceImplTest {
         verify(transactionRepository, never()).save(any());
         verifyNoInteractions(transactionEvaluationService);
         verify(dltReplayClaimService, never()).markCompleted(any(), any());
+        verifyNoInteractions(fraudMetrics);
     }
 
     @Test
@@ -608,6 +615,7 @@ public class TransactionServiceImplTest {
         // This mock-based test does not prove database rollback.
         verify(transactionRepository).save(any(Transaction.class));
         verify(dltReplayClaimService, never()).markCompleted(any(), any());
+        verifyNoInteractions(fraudMetrics);
     }
 
     @Test
@@ -624,6 +632,7 @@ public class TransactionServiceImplTest {
         verify(transactionEvaluationService).evaluateTransaction(any(Transaction.class));
         verify(dltReplayClaimService).markCompleted(TRANSACTION_ID, REPLAY_ATTEMPT_ID);
         verifyNoMoreInteractions(dltReplayClaimService);
+        verifyNoInteractions(fraudMetrics);
     }
 
     @Test
@@ -642,6 +651,35 @@ public class TransactionServiceImplTest {
         verifyNoInteractions(transactionEvaluationService);
         verify(dltReplayClaimService).markCompleted(TRANSACTION_ID, REPLAY_ATTEMPT_ID);
         verifyNoMoreInteractions(dltReplayClaimService);
+        verify(fraudMetrics).recordDuplicateTransaction();
+    }
+
+    @Test
+    void shouldReturnIdenticalDuplicateWhenMetricRecordingFails() {
+        // Arrange
+        when(transactionRepository.findTransactionByTransactionId(TRANSACTION_ID))
+                .thenReturn(Optional.of(existingTransaction(EvaluationStatus.COMPLETED)));
+
+        doThrow(new IllegalStateException("Simulated metric recording failure"))
+                .when(fraudMetrics).recordDuplicateTransaction();
+
+        // Act
+        TransactionCreationResultRecord result =
+                transactionService.createTransaction(incomingRequest(), RECEIVED_AT);
+
+        // Assert
+        assertFalse(result.newlyCreated());
+
+        assertResponse(
+                result.transactionResponseDto(),
+                EXISTING_RECEIVED_AT,
+                EvaluationStatus.COMPLETED
+        );
+
+        verify(fraudMetrics).recordDuplicateTransaction();
+        verify(transactionRepository, never()).save(any());
+        verifyNoInteractions(transactionEvaluationService);
+        verify(dltReplayClaimService).markCompleted(TRANSACTION_ID, null);
     }
 
 

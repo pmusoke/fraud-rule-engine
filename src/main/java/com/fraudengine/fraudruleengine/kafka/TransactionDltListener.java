@@ -10,15 +10,22 @@ import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
+import com.fraudengine.fraudruleengine.metrics.FraudMetrics;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 @Component
 public class TransactionDltListener {
 
     private final DltReplayClaimService dltReplayClaimService;
     private final ObjectMapper objectMapper;
+    private final FraudMetrics fraudMetrics;
+    private static final Logger log = LoggerFactory.getLogger(TransactionDltListener.class);
 
-    public TransactionDltListener(DltReplayClaimService dltReplayClaimService, ObjectMapper objectMapper) {
+    public TransactionDltListener(DltReplayClaimService dltReplayClaimService, ObjectMapper objectMapper, FraudMetrics fraudMetrics) {
         this.dltReplayClaimService = dltReplayClaimService;
         this.objectMapper = objectMapper;
+        this.fraudMetrics = fraudMetrics;
     }
 
     @KafkaListener(
@@ -26,6 +33,15 @@ public class TransactionDltListener {
             containerFactory = "dltFactory"
     )
     public void listen(@Payload String data, @Header(name="replay-attempt-id", required = false) @Nullable String attemptId) {
+
+        try {
+            fraudMetrics.recordDltRecordReceived();
+        } catch(RuntimeException e) {
+            log.atError()
+                    .addKeyValue("event", "METRIC_RECORDING_FAILED")
+                    .setCause(e)
+                    .log("Failed to record DLT record received metric");
+        }
 
         TransactionRequestDto transactionRequestDto = parseTransaction(data);
 

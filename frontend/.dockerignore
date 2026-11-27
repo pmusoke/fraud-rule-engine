@@ -1,0 +1,12 @@
+node_modules
+dist
+coverage
+*.log
+*.tsbuildinfo
+.vite
+.env
+.env.*
+.DS_Store
+.idea
+.vscode
+README.md

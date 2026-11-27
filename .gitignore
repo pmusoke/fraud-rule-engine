@@ -63,3 +63,9 @@ __pycache__/
 
 # Generated performance test results
 performance-tests/results/
+### Frontend (rule administration UI) ###
+frontend/node_modules/
+frontend/dist/
+frontend/coverage/
+frontend/.vite/
+*.tsbuildinfo

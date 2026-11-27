@@ -1,0 +1,32 @@
+{
+  "name": "fraud-rule-admin-ui",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Rule administration frontend for the Fraud Rule Engine",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit -p tsconfig.json && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "sync-enums": "node scripts/sync-enums.mjs"
+  },
+  "dependencies": {
+    "keycloak-js": "26.2.5",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.0",
+    "typescript": "5.9.3",
+    "vite": "8.4.0",
+    "vitest": "5.1.2"
+  }
+}

@@ -27,9 +27,15 @@ public class SecurityConfig {
 
                         // Allow unauthenticated application health checks
                         .requestMatchers(HttpMethod.GET,
+                                "/livez",
+                                "/readyz",
                                 "/actuator/health",
                                 "/actuator/health/liveness",
                                 "/actuator/health/readiness")
+                        .permitAll()
+
+                        // Allow Prometheus to scrape application metrics
+                        .requestMatchers(HttpMethod.GET, "/actuator/prometheus")
                         .permitAll()
 
                         // Restrict access to other Actuator endpoints

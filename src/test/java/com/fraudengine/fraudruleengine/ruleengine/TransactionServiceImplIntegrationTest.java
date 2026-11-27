@@ -7,6 +7,9 @@ import com.fraudengine.fraudruleengine.models.*;
 import com.fraudengine.fraudruleengine.repository.*;
 import com.fraudengine.fraudruleengine.service.TransactionService;
 
+import io.micrometer.core.instrument.MeterRegistry;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -56,6 +59,12 @@ class TransactionServiceImplIntegrationTest {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private MeterRegistry meterRegistry;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     private static final String TRANSACTION_ID = "TXN-INTEGRATION-001";
     private static final String SECOND_TRANSACTION_ID = "TXN-INTEGRATION-002";
@@ -814,6 +823,185 @@ class TransactionServiceImplIntegrationTest {
     }
 
 
+
+    @Test
+    void shouldRecordFlaggedEvaluationMetricsOnlyAfterCommit() {
+        // Arrange
+        createTestRule();
+        TransactionRequestDto request = createTestTransaction();
+        Instant receivedAt = Instant.parse("2026-11-24T10:00:01Z");
+        TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
+
+        double initialEvaluated = meterRegistry.get("fraud.transactions.evaluated").counter().count();
+        double initialFlagged = meterRegistry.get("fraud.transactions.flagged").counter().count();
+        double initialUnflagged = meterRegistry.get("fraud.transactions.unflagged").counter().count();
+        double initialDuplicates = meterRegistry.get("fraud.transactions.duplicates").counter().count();
+        long initialTimerCount = meterRegistry.get("fraud.evaluation.duration").timer().count();
+
+        // Act
+        transactionTemplate.executeWithoutResult(status -> {
+            var response = transactionService.createTransaction(request, receivedAt);
+            assertTrue(response.newlyCreated());
+            assertEquals(EvaluationStatus.COMPLETED,
+                    response.transactionResponseDto().getEvaluationStatus());
+
+            // Evaluation has returned, but the outer transaction has not committed.
+            assertEquals(initialEvaluated,
+                    meterRegistry.get("fraud.transactions.evaluated").counter().count());
+            assertEquals(initialFlagged,
+                    meterRegistry.get("fraud.transactions.flagged").counter().count());
+            assertEquals(initialUnflagged,
+                    meterRegistry.get("fraud.transactions.unflagged").counter().count());
+            assertEquals(initialDuplicates,
+                    meterRegistry.get("fraud.transactions.duplicates").counter().count());
+            assertEquals(initialTimerCount,
+                    meterRegistry.get("fraud.evaluation.duration").timer().count());
+        });
+
+        // Assert
+        assertEquals(EvaluationStatus.COMPLETED, transactionRepository
+                .findTransactionByTransactionId(TRANSACTION_ID).orElseThrow().getEvaluationStatus());
+        assertEquals(initialEvaluated + 1.0,
+                meterRegistry.get("fraud.transactions.evaluated").counter().count());
+        assertEquals(initialFlagged + 1.0,
+                meterRegistry.get("fraud.transactions.flagged").counter().count());
+        assertEquals(initialUnflagged,
+                meterRegistry.get("fraud.transactions.unflagged").counter().count());
+        assertEquals(initialDuplicates,
+                meterRegistry.get("fraud.transactions.duplicates").counter().count());
+        assertEquals(initialTimerCount + 1L,
+                meterRegistry.get("fraud.evaluation.duration").timer().count());
+    }
+
+    @Test
+    void shouldRecordUnflaggedEvaluationMetricsOnlyAfterCommit() {
+        // Arrange
+        createTestRule();
+        TransactionRequestDto request = createTestTransaction();
+        request.setAmount(new BigDecimal("15000.00"));
+        Instant receivedAt = Instant.parse("2026-11-24T10:00:01Z");
+        TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
+
+        double initialEvaluated = meterRegistry.get("fraud.transactions.evaluated").counter().count();
+        double initialFlagged = meterRegistry.get("fraud.transactions.flagged").counter().count();
+        double initialUnflagged = meterRegistry.get("fraud.transactions.unflagged").counter().count();
+        double initialDuplicates = meterRegistry.get("fraud.transactions.duplicates").counter().count();
+        long initialTimerCount = meterRegistry.get("fraud.evaluation.duration").timer().count();
+
+        // Act
+        transactionTemplate.executeWithoutResult(status -> {
+            var response = transactionService.createTransaction(request, receivedAt);
+            assertTrue(response.newlyCreated());
+            assertEquals(EvaluationStatus.COMPLETED,
+                    response.transactionResponseDto().getEvaluationStatus());
+
+            // Evaluation has returned, but the outer transaction has not committed.
+            assertEquals(initialEvaluated,
+                    meterRegistry.get("fraud.transactions.evaluated").counter().count());
+            assertEquals(initialFlagged,
+                    meterRegistry.get("fraud.transactions.flagged").counter().count());
+            assertEquals(initialUnflagged,
+                    meterRegistry.get("fraud.transactions.unflagged").counter().count());
+            assertEquals(initialDuplicates,
+                    meterRegistry.get("fraud.transactions.duplicates").counter().count());
+            assertEquals(initialTimerCount,
+                    meterRegistry.get("fraud.evaluation.duration").timer().count());
+        });
+
+        // Assert
+        assertEquals(EvaluationStatus.COMPLETED, transactionRepository
+                .findTransactionByTransactionId(TRANSACTION_ID).orElseThrow().getEvaluationStatus());
+        assertEquals(initialEvaluated + 1.0,
+                meterRegistry.get("fraud.transactions.evaluated").counter().count());
+        assertEquals(initialFlagged,
+                meterRegistry.get("fraud.transactions.flagged").counter().count());
+        assertEquals(initialUnflagged + 1.0,
+                meterRegistry.get("fraud.transactions.unflagged").counter().count());
+        assertEquals(initialDuplicates,
+                meterRegistry.get("fraud.transactions.duplicates").counter().count());
+        assertEquals(initialTimerCount + 1L,
+                meterRegistry.get("fraud.evaluation.duration").timer().count());
+    }
+
+    @Test
+    void shouldNotRecordSuccessfulEvaluationMetricsWhenOuterTransactionRollsBack() {
+        // Arrange
+        createTestRule();
+        TransactionRequestDto request = createTestTransaction();
+        Instant receivedAt = Instant.parse("2026-11-24T10:00:01Z");
+        TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
+        long initialTransactionCount = transactionRepository.count();
+        long initialEvaluationCount = transactionEvaluationRepository.count();
+        long initialRuleResultCount = evaluationRuleResultRepository.count();
+
+        double initialEvaluated = meterRegistry.get("fraud.transactions.evaluated").counter().count();
+        double initialFlagged = meterRegistry.get("fraud.transactions.flagged").counter().count();
+        double initialUnflagged = meterRegistry.get("fraud.transactions.unflagged").counter().count();
+        double initialDuplicates = meterRegistry.get("fraud.transactions.duplicates").counter().count();
+        long initialTimerCount = meterRegistry.get("fraud.evaluation.duration").timer().count();
+
+        // Act
+        transactionTemplate.executeWithoutResult(status -> {
+            var response = transactionService.createTransaction(request, receivedAt);
+            assertTrue(response.newlyCreated());
+            assertEquals(EvaluationStatus.COMPLETED,
+                    response.transactionResponseDto().getEvaluationStatus());
+            status.setRollbackOnly();
+        });
+
+        // Assert
+        assertTrue(transactionRepository.findTransactionByTransactionId(TRANSACTION_ID).isEmpty());
+        assertEquals(initialTransactionCount, transactionRepository.count());
+        assertEquals(initialEvaluationCount, transactionEvaluationRepository.count());
+        assertEquals(initialRuleResultCount, evaluationRuleResultRepository.count());
+        assertEquals(initialEvaluated,
+                meterRegistry.get("fraud.transactions.evaluated").counter().count());
+        assertEquals(initialFlagged,
+                meterRegistry.get("fraud.transactions.flagged").counter().count());
+        assertEquals(initialUnflagged,
+                meterRegistry.get("fraud.transactions.unflagged").counter().count());
+        assertEquals(initialDuplicates,
+                meterRegistry.get("fraud.transactions.duplicates").counter().count());
+        assertEquals(initialTimerCount,
+                meterRegistry.get("fraud.evaluation.duration").timer().count());
+    }
+
+    @Test
+    void shouldRecordDuplicateMetricWithoutRecordingAnotherEvaluation() {
+        // Arrange
+        createTestRule();
+        TransactionRequestDto request = createTestTransaction();
+        Instant receivedAt = Instant.parse("2026-11-24T10:00:01Z");
+        assertTrue(transactionService.createTransaction(request, receivedAt).newlyCreated());
+        long initialTransactionCount = transactionRepository.count();
+        long initialEvaluationCount = transactionEvaluationRepository.count();
+        long initialRuleResultCount = evaluationRuleResultRepository.count();
+
+        double initialEvaluated = meterRegistry.get("fraud.transactions.evaluated").counter().count();
+        double initialFlagged = meterRegistry.get("fraud.transactions.flagged").counter().count();
+        double initialUnflagged = meterRegistry.get("fraud.transactions.unflagged").counter().count();
+        double initialDuplicates = meterRegistry.get("fraud.transactions.duplicates").counter().count();
+        long initialTimerCount = meterRegistry.get("fraud.evaluation.duration").timer().count();
+
+        // Act
+        var response = transactionService.createTransaction(request, receivedAt.plusSeconds(4));
+
+        // Assert
+        assertFalse(response.newlyCreated());
+        assertEquals(initialTransactionCount, transactionRepository.count());
+        assertEquals(initialEvaluationCount, transactionEvaluationRepository.count());
+        assertEquals(initialRuleResultCount, evaluationRuleResultRepository.count());
+        assertEquals(initialEvaluated,
+                meterRegistry.get("fraud.transactions.evaluated").counter().count());
+        assertEquals(initialFlagged,
+                meterRegistry.get("fraud.transactions.flagged").counter().count());
+        assertEquals(initialUnflagged,
+                meterRegistry.get("fraud.transactions.unflagged").counter().count());
+        assertEquals(initialDuplicates + 1.0,
+                meterRegistry.get("fraud.transactions.duplicates").counter().count());
+        assertEquals(initialTimerCount,
+                meterRegistry.get("fraud.evaluation.duration").timer().count());
+    }
 
     private Rule createTestRule() {
 

@@ -6,6 +6,7 @@ import com.fraudengine.fraudruleengine.enums.DecisionReason;
 import com.fraudengine.fraudruleengine.enums.EvaluationStatus;
 import com.fraudengine.fraudruleengine.enums.RuleType;
 import com.fraudengine.fraudruleengine.exception.RuleEvaluationException;
+import com.fraudengine.fraudruleengine.metrics.FraudMetrics;
 import com.fraudengine.fraudruleengine.models.EvaluationRuleResult;
 import com.fraudengine.fraudruleengine.models.Rule;
 import com.fraudengine.fraudruleengine.models.Transaction;
@@ -15,6 +16,7 @@ import com.fraudengine.fraudruleengine.repository.RuleRepository;
 import com.fraudengine.fraudruleengine.repository.TransactionEvaluationRepository;
 import com.fraudengine.fraudruleengine.service.impl.TransactionEvaluationServiceImpl;
 import com.fraudengine.fraudruleengine.snapshots.RuleSnapshot;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -23,6 +25,8 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import tools.jackson.databind.ObjectMapper;
 
 import java.math.BigDecimal;
@@ -49,9 +53,12 @@ public class TransactionEvaluationServiceImplTest {
     private EvaluationRuleResultRepository evaluationRuleResultRepository;
     private TransactionEvaluationServiceImpl transactionEvaluationService;
     private Transaction transaction;
+    private FraudMetrics fraudMetrics;
 
     @BeforeEach
     void setUp() {
+        TransactionSynchronizationManager.initSynchronization();
+        fraudMetrics = mock(FraudMetrics.class);
 
         transactionEvaluationRepository = mock(TransactionEvaluationRepository.class);
         ruleRepository = mock(RuleRepository.class);
@@ -66,7 +73,8 @@ public class TransactionEvaluationServiceImplTest {
                 new RuleEvaluator(),
                 evaluationRuleResultRepository,
                 new ObjectMapper(),
-                synchronousExecutor
+                synchronousExecutor,
+                fraudMetrics
         );
 
         when(transactionEvaluationRepository.save(any(TransactionEvaluation.class))).thenAnswer(invocation -> invocation.getArgument(0));
@@ -77,6 +85,92 @@ public class TransactionEvaluationServiceImplTest {
         transaction.setAmount(new BigDecimal("30000"));
     }
 
+
+    @AfterEach
+    void tearDown() {
+        TransactionSynchronizationManager.clearSynchronization();
+    }
+
+    @Test
+    void shouldRecordUnflaggedEvaluationMetricsOnlyAfterCommit() {
+        // Arrange
+        when(ruleRepository.findRulesByActive(true)).thenReturn(List.of());
+
+        // Act
+        transactionEvaluationService.evaluateTransaction(transaction);
+
+        // Assert before simulated commit
+        verifyNoInteractions(fraudMetrics);
+        List<TransactionSynchronization> synchronizations =
+                TransactionSynchronizationManager.getSynchronizations();
+        assertEquals(1, synchronizations.size());
+
+        // Simulate successful commit
+        synchronizations.get(0).afterCommit();
+
+        ArgumentCaptor<Long> duration = ArgumentCaptor.forClass(Long.class);
+        verify(fraudMetrics).recordSuccessfulEvaluation(eq(false), duration.capture());
+        assertTrue(duration.getValue() >= 0);
+        verifyNoMoreInteractions(fraudMetrics);
+    }
+
+    @Test
+    void shouldRecordFlaggedEvaluationMetricsAfterCommit() {
+        // Arrange
+        Rule hardRule = rule(501L, "High Value", RuleType.HARD, null, 1, amountAbove(25000));
+        when(ruleRepository.findRulesByActive(true)).thenReturn(List.of(hardRule));
+
+        // Act
+        transactionEvaluationService.evaluateTransaction(transaction);
+
+        // Assert before simulated commit
+        verifyNoInteractions(fraudMetrics);
+        List<TransactionSynchronization> synchronizations =
+                TransactionSynchronizationManager.getSynchronizations();
+        assertEquals(1, synchronizations.size());
+
+        // Simulate successful commit
+        synchronizations.get(0).afterCommit();
+
+        ArgumentCaptor<Long> duration = ArgumentCaptor.forClass(Long.class);
+        verify(fraudMetrics).recordSuccessfulEvaluation(eq(true), duration.capture());
+        assertTrue(duration.getValue() >= 0);
+        verifyNoMoreInteractions(fraudMetrics);
+    }
+
+    @Test
+    void shouldNotRecordSuccessfulEvaluationMetricsAfterRollback() {
+        // Arrange
+        when(ruleRepository.findRulesByActive(true)).thenReturn(List.of());
+
+        // Act
+        transactionEvaluationService.evaluateTransaction(transaction);
+        List<TransactionSynchronization> synchronizations =
+                TransactionSynchronizationManager.getSynchronizations();
+        assertEquals(1, synchronizations.size());
+        synchronizations.get(0).afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK);
+
+        // Assert
+        verifyNoInteractions(fraudMetrics);
+    }
+
+    @Test
+    void shouldNotPropagateMetricRecordingFailureAfterCommit() {
+        // Arrange
+        when(ruleRepository.findRulesByActive(true)).thenReturn(List.of());
+        doThrow(new IllegalStateException("Simulated metric recording failure"))
+                .when(fraudMetrics).recordSuccessfulEvaluation(eq(false), anyLong());
+
+        // Act
+        transactionEvaluationService.evaluateTransaction(transaction);
+        List<TransactionSynchronization> synchronizations =
+                TransactionSynchronizationManager.getSynchronizations();
+        assertEquals(1, synchronizations.size());
+
+        // Assert
+        assertDoesNotThrow(() -> synchronizations.get(0).afterCommit());
+        verify(fraudMetrics).recordSuccessfulEvaluation(eq(false), anyLong());
+    }
 
     // ---------------------------------------------------------------------
     // No active rules
@@ -347,7 +441,7 @@ public class TransactionEvaluationServiceImplTest {
 
         Executor testExecutor = Runnable::run;
 
-        TransactionEvaluationServiceImpl transactionEvaluationServiceImpl = new TransactionEvaluationServiceImpl(transactionEvaluationRepository, ruleRepository, ruleEvaluator, evaluationRuleResultRepository, objectMapper, testExecutor);
+        TransactionEvaluationServiceImpl transactionEvaluationServiceImpl = new TransactionEvaluationServiceImpl(transactionEvaluationRepository, ruleRepository, ruleEvaluator, evaluationRuleResultRepository, objectMapper, testExecutor, fraudMetrics);
 
         Transaction transaction = new Transaction();
         transaction.setAmount(new BigDecimal("30000"));
@@ -423,7 +517,7 @@ public class TransactionEvaluationServiceImplTest {
 
         Executor testExecutor = Runnable::run;
 
-        TransactionEvaluationServiceImpl transactionEvaluationService = new TransactionEvaluationServiceImpl(transactionEvaluationRepository, ruleRepository, ruleEvaluator, evaluationRuleResultRepository, objectMapper, testExecutor);
+        TransactionEvaluationServiceImpl transactionEvaluationService = new TransactionEvaluationServiceImpl(transactionEvaluationRepository, ruleRepository, ruleEvaluator, evaluationRuleResultRepository, objectMapper, testExecutor, fraudMetrics);
 
         Transaction transaction = new Transaction();
         transaction.setAmount(new BigDecimal("30000"));
@@ -454,6 +548,8 @@ public class TransactionEvaluationServiceImplTest {
 
         // a failed evaluation must not mark the transaction as completed
         assertEquals(EvaluationStatus.PENDING, transaction.getEvaluationStatus());
+        assertTrue(TransactionSynchronizationManager.getSynchronizations().isEmpty());
+        verifyNoInteractions(fraudMetrics);
     }
 
 

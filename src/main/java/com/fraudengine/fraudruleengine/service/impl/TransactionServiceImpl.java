@@ -4,6 +4,7 @@ import com.fraudengine.fraudruleengine.dto.TransactionRequestDto;
 import com.fraudengine.fraudruleengine.dto.TransactionResponseDto;
 import com.fraudengine.fraudruleengine.enums.EvaluationStatus;
 import com.fraudengine.fraudruleengine.exception.TransactionConflictException;
+import com.fraudengine.fraudruleengine.metrics.FraudMetrics;
 import com.fraudengine.fraudruleengine.models.Transaction;
 import com.fraudengine.fraudruleengine.record.TransactionCreationResultRecord;
 import com.fraudengine.fraudruleengine.repository.TransactionRepository;
@@ -17,6 +18,9 @@ import java.time.Instant;
 import java.util.Objects;
 import java.util.Optional;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import static com.fraudengine.fraudruleengine.mapper.TransactionMapper.mapToTransaction;
 import static com.fraudengine.fraudruleengine.mapper.TransactionMapper.mapToTransactionResponseDto;
 
@@ -25,11 +29,14 @@ public class TransactionServiceImpl implements TransactionService {
     private final TransactionRepository transactionRepository;
     private final TransactionEvaluationService transactionEvaluationService;
     private final DltReplayClaimService dltReplayClaimService;
+    private final FraudMetrics fraudMetrics;
+    private static final Logger log = LoggerFactory.getLogger(TransactionServiceImpl.class);
 
-    public TransactionServiceImpl(TransactionRepository transactionRepository, TransactionEvaluationService transactionEvaluationService, DltReplayClaimService dltReplayClaimService) {
+    public TransactionServiceImpl(TransactionRepository transactionRepository, TransactionEvaluationService transactionEvaluationService, DltReplayClaimService dltReplayClaimService, FraudMetrics fraudMetrics) {
         this.transactionRepository = transactionRepository;
         this.transactionEvaluationService = transactionEvaluationService;
         this.dltReplayClaimService = dltReplayClaimService;
+        this.fraudMetrics = fraudMetrics;
     }
 
     @Override
@@ -48,6 +55,16 @@ public class TransactionServiceImpl implements TransactionService {
             boolean sameTransaction = isSameTransaction(existing, transactionRequestDto);
 
             if (sameTransaction) {
+                try {
+                    fraudMetrics.recordDuplicateTransaction();
+                } catch (RuntimeException e) {
+                    log.atError()
+                            .addKeyValue("event", "METRIC_RECORDING_FAILED")
+                            .setCause(e)
+                            .log("Failed to record duplicate transaction metric");
+                }
+
+
                 if (existing.getEvaluationStatus() == EvaluationStatus.COMPLETED) {
                     dltReplayClaimService.markCompleted(existing.getTransactionId(), replayAttemptId);
                 }

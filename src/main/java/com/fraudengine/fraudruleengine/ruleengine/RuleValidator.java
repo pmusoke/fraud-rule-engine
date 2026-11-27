@@ -1,6 +1,7 @@
 package com.fraudengine.fraudruleengine.ruleengine;
 
 import com.fraudengine.fraudruleengine.enums.*;
+import com.fraudengine.fraudruleengine.exception.RuleValidationException;
 import org.springframework.stereotype.Component;
 
 import java.time.DateTimeException;
@@ -14,20 +15,20 @@ public class RuleValidator {
     public void validateRuleMetadata(RuleType ruleType, Integer weight) {
 
         if (ruleType == null) {
-            throw new IllegalArgumentException("Rule type cannot be null");
+            throw new RuleValidationException("Rule type cannot be null");
         }
 
         if (ruleType == RuleType.SOFT) {
 
             if (weight == null || weight <= 0) {
-                throw new IllegalArgumentException("Weight must be positive for soft rule");
+                throw new RuleValidationException("Weight must be positive for soft rule");
             }
         }
 
         if (ruleType == RuleType.HARD) {
 
             if (weight != null) {
-                throw new IllegalArgumentException("Hard rule should not have a weight");
+                throw new RuleValidationException("Hard rule should not have a weight");
             }
 
 
@@ -37,7 +38,7 @@ public class RuleValidator {
     public void validateRule(RuleNode ruleNode) {
 
         if (ruleNode == null) {
-            throw new IllegalArgumentException("Rule node cannot be null");
+            throw new RuleValidationException("Rule node cannot be null");
         }
 
         if (ruleNode instanceof ConditionGroup conditionGroup) {
@@ -47,12 +48,12 @@ public class RuleValidator {
 
             // check if the operator is an AND or an OR. throw exception if it is neither
             if ( !Objects.equals(operator, "AND") && !Objects.equals(operator, "OR")) {
-                throw new IllegalArgumentException("Unsupported operator: " + operator);
+                throw new RuleValidationException("Unsupported operator: " + operator);
             }
 
             // determine if the condition group has no children or the children or null. throw exception
             if (conditionGroup.getChildren() == null || conditionGroup.getChildren().isEmpty()) {
-                throw new IllegalArgumentException("Condition group cannot be empty or null");
+                throw new RuleValidationException("Condition group cannot be empty or null");
             }
 
             // obtain the children of the condition group
@@ -86,7 +87,7 @@ public class RuleValidator {
 
 
         } else {
-            throw new IllegalArgumentException("Unsupported rule node type: " + ruleNode.getClass().getSimpleName());
+            throw new RuleValidationException("Unsupported rule node type: " + ruleNode.getClass().getSimpleName());
         }
 
 
@@ -95,7 +96,7 @@ public class RuleValidator {
     private void validateField(String field) {
 
         if (field == null) {
-            throw new IllegalArgumentException("Transaction field cannot be null.");
+            throw new RuleValidationException("Transaction field cannot be null.");
         }
 
         switch (field) {
@@ -103,14 +104,14 @@ public class RuleValidator {
                  "location", "country", "ipAddress", "merchantId", "category":
                 return;
             default:
-                throw new IllegalArgumentException("unsupported transaction field: " + field);
+                throw new RuleValidationException("unsupported transaction field: " + field);
         }
     }
 
     private void validateOperator(String field, String operator) {
 
         if (operator == null) {
-            throw new IllegalArgumentException("Rule operator cannot be null.");
+            throw new RuleValidationException("Rule operator cannot be null.");
         }
 
         switch (field) {
@@ -120,7 +121,7 @@ public class RuleValidator {
                         return;
 
                     default:
-                        throw new IllegalArgumentException("Unsupported Rule Operator: " + operator + " for field: " + field);
+                        throw new RuleValidationException("Unsupported Rule Operator: " + operator + " for field: " + field);
                 }
 
             default:
@@ -129,7 +130,7 @@ public class RuleValidator {
                         return;
 
                     default:
-                        throw new IllegalArgumentException("Unsupported Rule Operator: " + operator + " for field: " + field);
+                        throw new RuleValidationException("Unsupported Rule Operator: " + operator + " for field: " + field);
                 }
 
         }
@@ -138,7 +139,7 @@ public class RuleValidator {
     private void validateValue(String field, Object value) {
 
         if (value == null) {
-            throw new IllegalArgumentException("Rule value cannot be null");
+            throw new RuleValidationException("Rule value cannot be null");
         }
 
         switch (field) {
@@ -146,7 +147,7 @@ public class RuleValidator {
                 if (value instanceof Number number) {
                     return;
                 } else {
-                    throw new IllegalArgumentException("Value: " + value + " is invalid for field: " + field);
+                    throw new RuleValidationException("Value: " + value + " is invalid for field: " + field);
                 }
 
             case "timestamp":
@@ -156,18 +157,18 @@ public class RuleValidator {
                         Instant.parse(valueString);
                         return;
                     } catch (DateTimeException dte) {
-                        throw new IllegalArgumentException("Value: " + value + " is invalid for field: " + field);
+                        throw new RuleValidationException("Value: " + value + " is invalid for field: " + field);
                     }
 
                 } else {
-                    throw new IllegalArgumentException("Value: " + value + " is invalid for field: " + field);
+                    throw new RuleValidationException("Value: " + value + " is invalid for field: " + field);
                 }
 
             case "customerId", "deviceId", "location", "ipAddress", "merchantId":
                 if (value instanceof String) {
                     return;
                 } else {
-                    throw new IllegalArgumentException("Value: " + value + " is invalid for field: " + field);
+                    throw new RuleValidationException("Value: " + value + " is invalid for field: " + field);
                 }
 
             case "category":
@@ -176,10 +177,10 @@ public class RuleValidator {
                         Category.valueOf(valueString);
                         return;
                     } catch (IllegalArgumentException e) {
-                        throw new IllegalArgumentException("Category " + valueString + " is not valid");
+                        throw new RuleValidationException("Category " + valueString + " is not valid");
                     }
                 } else {
-                    throw new IllegalArgumentException("Value: " + value + " is invalid for field: " + field);
+                    throw new RuleValidationException("Value: " + value + " is invalid for field: " + field);
                 }
 
             case "deviceType":
@@ -188,10 +189,10 @@ public class RuleValidator {
                         DeviceType.valueOf(valueString);
                         return;
                     } catch (IllegalArgumentException e) {
-                        throw new IllegalArgumentException("deviceType " + valueString + " is not valid");
+                        throw new RuleValidationException("deviceType " + valueString + " is not valid");
                     }
                 } else {
-                    throw new IllegalArgumentException("Value: " + value + " is invalid for field: " + field);
+                    throw new RuleValidationException("Value: " + value + " is invalid for field: " + field);
                 }
 
             case "transactionType":
@@ -200,10 +201,10 @@ public class RuleValidator {
                         TransactionType.valueOf(valueString);
                         return;
                     } catch (IllegalArgumentException e) {
-                        throw new IllegalArgumentException("transactionType " + valueString + " is not valid");
+                        throw new RuleValidationException("transactionType " + valueString + " is not valid");
                     }
                 } else {
-                    throw new IllegalArgumentException("Value: " + value + " is invalid for field: " + field);
+                    throw new RuleValidationException("Value: " + value + " is invalid for field: " + field);
                 }
 
             case "country":
@@ -212,10 +213,10 @@ public class RuleValidator {
                         Country.valueOf(valueString);
                         return;
                     } catch (IllegalArgumentException e) {
-                        throw new IllegalArgumentException("Country " + valueString + " is not valid");
+                        throw new RuleValidationException("Country " + valueString + " is not valid");
                     }
                 } else {
-                    throw new IllegalArgumentException("Value: " + value + " is invalid for field: " + field);
+                    throw new RuleValidationException("Value: " + value + " is invalid for field: " + field);
                 }
 
 
@@ -225,16 +226,16 @@ public class RuleValidator {
                         Currency.valueOf(valueString);
                         return;
                     } catch (IllegalArgumentException e) {
-                        throw new IllegalArgumentException("Currency " + valueString + " is not valid");
+                        throw new RuleValidationException("Currency " + valueString + " is not valid");
                     }
                 } else {
-                    throw new IllegalArgumentException("Value: " + value + " is invalid for field: " + field);
+                    throw new RuleValidationException("Value: " + value + " is invalid for field: " + field);
                 }
 
 
 
             default:
-                throw new IllegalArgumentException("unsupported transaction field: " + field);
+                throw new RuleValidationException("unsupported transaction field: " + field);
 
         }
     }

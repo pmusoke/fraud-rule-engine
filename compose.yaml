@@ -96,6 +96,28 @@ services:
       keycloak:
         condition: service_healthy
 
+  # Rule administration UI. Static files served by unprivileged nginx, which also proxies POST /api/v1/rules to
+  # the backend so the browser talks to a single origin. Open http://localhost:8090 (not 127.0.0.1) because the
+  # Keycloak client "fraud-rule-admin-ui" only allows redirects to http://localhost:8090.
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_KEYCLOAK_URL: http://localhost:8081
+        VITE_KEYCLOAK_REALM: fraud-engine
+        VITE_KEYCLOAK_CLIENT_ID: fraud-rule-admin-ui
+    image: fraud-rule-admin-ui:local
+    container_name: fraud-rule-admin-ui
+    environment:
+      KEYCLOAK_URL: http://localhost:8081
+      API_UPSTREAM: http://fraud-engine:8080
+    ports:
+      - "127.0.0.1:8090:8080"
+    depends_on:
+      fraud-engine:
+        condition: service_started
+
   prometheus:
     image: prom/prometheus:v3.5.0
     container_name: fraud-prometheus

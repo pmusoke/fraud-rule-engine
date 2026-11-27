@@ -17,3 +17,5 @@ docker/
 compose.yaml
 
 performance-tests/
+# Frontend is built from its own context (frontend/Dockerfile)
+frontend/

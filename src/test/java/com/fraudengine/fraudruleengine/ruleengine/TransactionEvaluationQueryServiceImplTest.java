@@ -45,7 +45,7 @@ public class TransactionEvaluationQueryServiceImplTest {
         transaction.setTransactionId(TRANSACTION_ID);
 
         // Simulate a persisted entity without changing its database-generated ID field.
-        evaluation = spy(new TransactionEvaluation(transaction, 70, true,
+        evaluation = spy(new TransactionEvaluation(transaction, 70L, true,
                 DecisionReason.SCORE_THRESHOLD_EXCEEDED, EVALUATED_AT));
         doReturn(EVALUATION_ID).when(evaluation).getId();
     }
@@ -62,7 +62,7 @@ public class TransactionEvaluationQueryServiceImplTest {
         // Assert
         assertEquals(EVALUATION_ID, result.getTransactionEvaluationId());
         assertEquals(TRANSACTION_ID, result.getTransactionId());
-        assertEquals(70, result.getFraudScore());
+        assertEquals(70L, result.getFraudScore());
         assertTrue(result.isFlagged());
         assertEquals(DecisionReason.SCORE_THRESHOLD_EXCEEDED, result.getDecisionReason());
         assertEquals(EVALUATED_AT, result.getEvaluatedAt());
@@ -75,7 +75,7 @@ public class TransactionEvaluationQueryServiceImplTest {
     @Test
     void shouldReturnStoredUnflaggedEvaluation() {
         // Arrange
-        evaluation.setFraudScore(0);
+        evaluation.setFraudScore(0L);
         evaluation.setFlagged(false);
         evaluation.setDecisionReason(DecisionReason.BELOW_THRESHOLD);
         when(transactionEvaluationRepository.findTransactionEvaluationByTransaction_TransactionId(TRANSACTION_ID))
@@ -87,7 +87,7 @@ public class TransactionEvaluationQueryServiceImplTest {
         // Assert
         assertEquals(EVALUATION_ID, result.getTransactionEvaluationId());
         assertEquals(TRANSACTION_ID, result.getTransactionId());
-        assertEquals(0, result.getFraudScore());
+        assertEquals(0L, result.getFraudScore());
         assertFalse(result.isFlagged());
         assertEquals(DecisionReason.BELOW_THRESHOLD, result.getDecisionReason());
         assertEquals(EVALUATED_AT, result.getEvaluatedAt());
@@ -165,7 +165,7 @@ public class TransactionEvaluationQueryServiceImplTest {
     @Test
     void shouldPreserveNullWeightsForMatchedAndUnmatchedHardRules() {
         // Arrange
-        evaluation.setFraudScore(0);
+        evaluation.setFraudScore(0L);
         evaluation.setDecisionReason(DecisionReason.HARD_RULE_MATCH);
         Condition firstCondition = new Condition("amount", "GT", 25000);
         Rule firstRule = spy(new Rule("Hard High Value", RuleType.HARD, null, true, firstCondition));
@@ -261,7 +261,7 @@ public class TransactionEvaluationQueryServiceImplTest {
     @Test
     void shouldReturnEmptyListWhenEvaluationHasNoRuleResults() {
         // Arrange
-        evaluation.setFraudScore(0);
+        evaluation.setFraudScore(0L);
         evaluation.setFlagged(false);
         evaluation.setDecisionReason(DecisionReason.BELOW_THRESHOLD);
         when(transactionEvaluationRepository.findTransactionEvaluationByTransaction_TransactionId(TRANSACTION_ID))

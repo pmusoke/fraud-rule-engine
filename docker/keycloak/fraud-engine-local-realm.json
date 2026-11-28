@@ -514,7 +514,14 @@
         "default-roles-fraud-engine"
       ],
       "notBefore": 0,
-      "groups": []
+      "groups": [],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "admin",
+          "temporary": false
+        }
+      ]
     },
     {
       "id": "9122243e-180d-4694-818c-f1eaca60766b",
@@ -533,7 +540,14 @@
         "FRAUD_ANALYST"
       ],
       "notBefore": 0,
-      "groups": []
+      "groups": [],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "analyst",
+          "temporary": false
+        }
+      ]
     },
     {
       "id": "6cb044c4-4cd5-4b2a-b12b-e8c0ccf975c9",
@@ -552,7 +566,14 @@
         "RULE_VIEWER"
       ],
       "notBefore": 0,
-      "groups": []
+      "groups": [],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "viewer",
+          "temporary": false
+        }
+      ]
     },
     {
       "id": "8b1869ac-17dd-4d46-a0c0-4a40e0e32267",
@@ -899,6 +920,81 @@
       "protocolMappers": [
         {
           "id": "4748537f-4a38-4d19-822e-5f8b849f239d",
+          "name": "fraud-api-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.client.audience": "fraud-rule-engine-api",
+            "id.token.claim": "false",
+            "lightweight.claim": "false",
+            "introspection.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "false"
+          }
+        }
+      ],
+      "defaultClientScopes": [
+        "web-origins",
+        "acr",
+        "profile",
+        "roles",
+        "basic",
+        "email"
+      ],
+      "optionalClientScopes": [
+        "address",
+        "phone",
+        "offline_access",
+        "organization",
+        "microprofile-jwt"
+      ]
+    },
+    {
+      "clientId": "fraud-rule-admin-ui",
+      "name": "Fraud Rule Admin UI",
+      "description": "Browser-based rule administration frontend (public client, Authorization Code Flow with PKCE S256)",
+      "rootUrl": "",
+      "adminUrl": "",
+      "baseUrl": "",
+      "surrogateAuthRequired": false,
+      "enabled": true,
+      "alwaysDisplayInConsole": false,
+      "clientAuthenticatorType": "client-secret",
+      "redirectUris": [
+        "http://localhost:8090/*",
+        "http://localhost:5173/*"
+      ],
+      "webOrigins": [
+        "http://localhost:8090",
+        "http://localhost:5173"
+      ],
+      "notBefore": 0,
+      "bearerOnly": false,
+      "consentRequired": false,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "publicClient": true,
+      "frontchannelLogout": true,
+      "protocol": "openid-connect",
+      "attributes": {
+        "realm_client": "false",
+        "oidc.ciba.grant.enabled": "false",
+        "backchannel.logout.session.required": "true",
+        "standard.token.exchange.enabled": "false",
+        "oauth2.device.authorization.grant.enabled": "false",
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:8090/*##http://localhost:5173/*",
+        "backchannel.logout.revoke.offline.tokens": "false",
+        "dpop.bound.access.tokens": "false"
+      },
+      "authenticationFlowBindingOverrides": {},
+      "fullScopeAllowed": true,
+      "nodeReRegistrationTimeout": -1,
+      "protocolMappers": [
+        {
           "name": "fraud-api-audience",
           "protocol": "openid-connect",
           "protocolMapper": "oidc-audience-mapper",

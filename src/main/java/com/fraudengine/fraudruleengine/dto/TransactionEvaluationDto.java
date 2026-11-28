@@ -7,12 +7,12 @@ import java.time.LocalDateTime;
 public class TransactionEvaluationDto {
     private Long transactionEvaluationId;
     private String transactionId;
-    private Integer fraudScore;
+    private Long fraudScore;
     private boolean flagged;
     private DecisionReason decisionReason;
     private LocalDateTime evaluatedAt;
 
-    public TransactionEvaluationDto(Long transactionEvaluationId, String transactionId, Integer fraudScore, boolean flagged, DecisionReason decisionReason, LocalDateTime evaluatedAt) {
+    public TransactionEvaluationDto(Long transactionEvaluationId, String transactionId, Long fraudScore, boolean flagged, DecisionReason decisionReason, LocalDateTime evaluatedAt) {
         this.transactionEvaluationId = transactionEvaluationId;
         this.transactionId = transactionId;
         this.fraudScore = fraudScore;
@@ -40,11 +40,11 @@ public class TransactionEvaluationDto {
         this.transactionId = transactionId;
     }
 
-    public Integer getFraudScore() {
+    public Long getFraudScore() {
         return fraudScore;
     }
 
-    public void setFraudScore(Integer fraudScore) {
+    public void setFraudScore(Long fraudScore) {
         this.fraudScore = fraudScore;
     }
 

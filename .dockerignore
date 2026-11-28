@@ -15,4 +15,7 @@ frauddb_schema.sql
 
 docker/
 compose.yaml
-test-data/
+
+performance-tests/
+# Frontend is built from its own context (frontend/Dockerfile)
+frontend/

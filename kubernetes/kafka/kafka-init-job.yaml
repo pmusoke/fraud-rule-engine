@@ -1,0 +1,33 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: kafka-init
+  namespace: fraud-engine-dev
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 300
+  template:
+    metadata:
+      labels:
+        app: kafka-init
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: kafka-init
+          image: apache/kafka:4.0.0
+          command:
+            - /bin/sh
+            - /scripts/init-topics.sh
+          env:
+            - name: KAFKA_BOOTSTRAP_SERVER
+              value: kafka:9092
+            - name: KAFKA_HEAP_OPTS
+              value: "-Xms64m -Xmx256m"
+          volumeMounts:
+            - name: init-script
+              mountPath: /scripts
+              readOnly: true
+      volumes:
+        - name: init-script
+          configMap:
+            name: kafka-init-script

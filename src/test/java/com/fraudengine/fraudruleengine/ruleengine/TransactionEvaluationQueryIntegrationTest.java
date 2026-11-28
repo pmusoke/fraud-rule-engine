@@ -92,7 +92,7 @@ class TransactionEvaluationQueryIntegrationTest {
         assertNotNull(result.getTransactionEvaluationId());
         assertEquals(stored.getId(), result.getTransactionEvaluationId());
         assertEquals(TRANSACTION_ID, result.getTransactionId());
-        assertEquals(70, result.getFraudScore());
+        assertEquals(70L, result.getFraudScore());
         assertTrue(result.isFlagged());
         assertEquals(DecisionReason.SCORE_THRESHOLD_EXCEEDED, result.getDecisionReason());
         assertNotNull(result.getEvaluatedAt());
@@ -163,7 +163,7 @@ class TransactionEvaluationQueryIntegrationTest {
         assertTrue(result.isMatched());
         assertEquals(70, result.getWeightApplied());
         assertEquals(new RuleSnapshot(rule.getId(), "Original rule", RuleType.SOFT, 70, true, originalConditions), result.getRuleSnapshot());
-        assertEquals(70, evaluation.getFraudScore());
+        assertEquals(70L, evaluation.getFraudScore());
         assertTrue(evaluation.isFlagged());
         Rule reloaded = ruleRepository.findById(rule.getId()).orElseThrow();
         assertEquals("Amended rule", reloaded.getName());
@@ -188,8 +188,8 @@ class TransactionEvaluationQueryIntegrationTest {
 
         // Assert
         assertNotEquals(first.getTransactionEvaluationId(), second.getTransactionEvaluationId());
-        assertEquals(70, first.getFraudScore());
-        assertEquals(0, second.getFraudScore());
+        assertEquals(70L, first.getFraudScore());
+        assertEquals(0L, second.getFraudScore());
         assertEquals(1, firstResults.size());
         assertEquals(1, secondResults.size());
         assertEquals(first.getTransactionEvaluationId(), firstResults.get(0).getTransactionEvaluationId());
@@ -208,7 +208,7 @@ class TransactionEvaluationQueryIntegrationTest {
         List<EvaluationRuleResultDto> results = queryService.getEvaluationRuleResults(TRANSACTION_ID);
 
         // Assert
-        assertEquals(0, evaluation.getFraudScore());
+        assertEquals(0L, evaluation.getFraudScore());
         assertFalse(evaluation.isFlagged());
         assertEquals(DecisionReason.BELOW_THRESHOLD, evaluation.getDecisionReason());
         assertTrue(results.isEmpty());

@@ -26,7 +26,7 @@ role (for example `fraud-viewer`) can build a rule and copy its JSON. Submitting
 would reject the request with HTTP 403 anyway.
 
 > **Existing Keycloak installations:** the `fraud-rule-admin-ui` client is defined in
-> `docker/keycloak/fraud-engine-realm.json`. However, Keycloak's `--import-realm` **skips realms that already exist**
+> `../docker/keycloak/fraud-engine-local-realm.json`. However, Keycloak's `--import-realm` **skips realms that already exist**
 > in the `keycloak_data` volume. If your realm was imported before this client was added, add the client manually as
 > described below. Do not delete the Keycloak volume.
 

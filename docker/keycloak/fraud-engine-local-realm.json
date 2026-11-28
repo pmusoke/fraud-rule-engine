@@ -514,7 +514,14 @@
         "default-roles-fraud-engine"
       ],
       "notBefore": 0,
-      "groups": []
+      "groups": [],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "admin",
+          "temporary": false
+        }
+      ]
     },
     {
       "id": "9122243e-180d-4694-818c-f1eaca60766b",
@@ -533,7 +540,14 @@
         "FRAUD_ANALYST"
       ],
       "notBefore": 0,
-      "groups": []
+      "groups": [],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "analyst",
+          "temporary": false
+        }
+      ]
     },
     {
       "id": "6cb044c4-4cd5-4b2a-b12b-e8c0ccf975c9",
@@ -552,7 +566,14 @@
         "RULE_VIEWER"
       ],
       "notBefore": 0,
-      "groups": []
+      "groups": [],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "viewer",
+          "temporary": false
+        }
+      ]
     },
     {
       "id": "8b1869ac-17dd-4d46-a0c0-4a40e0e32267",

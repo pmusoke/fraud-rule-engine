@@ -132,7 +132,7 @@ public class RuleDirtyCheckingIntegrationTest {
         EvaluationRuleResult result = findTestResult();
         assertTrue(result.isMatched());
         assertEquals(70, result.getWeightApplied());
-        assertEquals(70, result.getTransactionEvaluation().getFraudScore());
+        assertEquals(70L, result.getTransactionEvaluation().getFraudScore());
         assertTrue(result.getTransactionEvaluation().isFlagged());
         assertEquals(rule.getConditions(), result.getRuleSnapshot().getConditions());
     }

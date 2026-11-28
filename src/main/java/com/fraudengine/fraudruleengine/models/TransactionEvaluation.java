@@ -21,7 +21,7 @@ public class TransactionEvaluation {
     private Transaction transaction;
 
     @Column(nullable = false)
-    private Integer fraudScore;
+    private Long fraudScore;
 
     @Column(nullable = false)
     private boolean flagged;
@@ -37,7 +37,7 @@ public class TransactionEvaluation {
     @OneToMany(mappedBy = "transactionEvaluation")
     private List<EvaluationRuleResult> evaluationRuleResultList = new ArrayList<>();
 
-    public TransactionEvaluation(Transaction transaction, Integer fraudScore, boolean flagged, DecisionReason decisionReason, LocalDateTime evaluatedAt) {
+    public TransactionEvaluation(Transaction transaction, Long fraudScore, boolean flagged, DecisionReason decisionReason, LocalDateTime evaluatedAt) {
         this.transaction = transaction;
         this.fraudScore = fraudScore;
         this.flagged = flagged;
@@ -60,11 +60,11 @@ public class TransactionEvaluation {
         this.transaction = transaction;
     }
 
-    public Integer getFraudScore() {
+    public Long getFraudScore() {
         return fraudScore;
     }
 
-    public void setFraudScore(Integer fraudScore) {
+    public void setFraudScore(Long fraudScore) {
         this.fraudScore = fraudScore;
     }
 

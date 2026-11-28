@@ -118,7 +118,7 @@ public class TransactionEvaluationServiceImpl implements TransactionEvaluationSe
         transactionEvaluation.setTransaction(transaction);
 
         // Initialize fraudScore and hardRuleMatched
-        int fraudScore = 0;
+        long fraudScore = 0L;
         boolean hardRuleMatched = false;
 
 

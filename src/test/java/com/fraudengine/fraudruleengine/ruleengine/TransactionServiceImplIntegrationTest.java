@@ -69,7 +69,7 @@ class TransactionServiceImplIntegrationTest {
     private static final String TRANSACTION_ID = "TXN-INTEGRATION-001";
     private static final String SECOND_TRANSACTION_ID = "TXN-INTEGRATION-002";
 
-    private Long createdRuleId;
+    private final List<Long> createdRuleIds = new ArrayList<>();
 
     @AfterEach
     void cleanUp() {
@@ -77,9 +77,11 @@ class TransactionServiceImplIntegrationTest {
         deleteTestTransaction(TRANSACTION_ID);
         deleteTestTransaction(SECOND_TRANSACTION_ID);
 
-        if (createdRuleId != null) {
-            ruleRepository.deleteById(createdRuleId);
+        for (Long ruleId : createdRuleIds) {
+            ruleRepository.deleteById(ruleId);
         }
+
+        createdRuleIds.clear();
     }
 
     private void deleteTestTransaction(String transactionId) {
@@ -151,7 +153,7 @@ class TransactionServiceImplIntegrationTest {
 
         TransactionEvaluation evaluation = evaluations.get(0);
 
-        assertEquals(70, evaluation.getFraudScore());
+        assertEquals(70L, evaluation.getFraudScore());
         assertTrue(evaluation.isFlagged());
 
         assertEquals(
@@ -176,6 +178,134 @@ class TransactionServiceImplIntegrationTest {
         assertEquals(savedRule.getId(), ruleResult.getRule().getId());
         assertEquals(1, ruleResult.getRuleVersionNumber());
         assertNotNull(ruleResult.getRuleSnapshot());
+    }
+
+    @Test
+    void shouldPersistFraudScoreExceedingIntegerMaxValue() {
+
+        // Safety check
+        assertEquals(
+                "frauddb_test",
+                jdbcTemplate.queryForObject(
+                        "SELECT current_database()", String.class)
+        );
+
+        assertTrue(
+                ruleRepository.findRulesByActive(true).isEmpty(),
+                "This test requires an empty set of active rules"
+        );
+
+        // Arrange
+        Rule firstRule = new Rule(
+                "Integration Test - High Weight Rule One",
+                RuleType.SOFT,
+                2_000_000_000,
+                true,
+                new Condition("amount", "GT", 25000)
+        );
+
+        Rule secondRule = new Rule(
+                "Integration Test - High Weight Rule Two",
+                RuleType.SOFT,
+                500_000_000,
+                true,
+                new Condition("amount", "GT", 25000)
+        );
+
+        for (Rule rule : List.of(firstRule, secondRule)) {
+
+            rule.setCreatedAt(OffsetDateTime.now());
+            rule.setCreatedBy("integration-test");
+            rule.setUpdatedAt(OffsetDateTime.now());
+            rule.setUpdatedBy("integration-test");
+
+            Rule savedRule = ruleRepository.saveAndFlush(rule);
+
+            createdRuleIds.add(savedRule.getId());
+        }
+
+        TransactionRequestDto request = createTestTransaction();
+
+        // Act
+        var response = transactionService.createTransaction(
+                request,
+                Instant.parse("2026-11-24T10:00:01Z")
+        );
+
+        // Assert transaction processing
+        assertTrue(response.newlyCreated());
+
+        Transaction savedTransaction = transactionRepository
+                .findTransactionByTransactionId(TRANSACTION_ID)
+                .orElseThrow();
+
+        assertEquals(
+                EvaluationStatus.COMPLETED,
+                savedTransaction.getEvaluationStatus()
+        );
+
+        // Retrieve the persisted evaluation
+        List<TransactionEvaluation> evaluations =
+                transactionEvaluationRepository.findAll()
+                        .stream()
+                        .filter(evaluation ->
+                                TRANSACTION_ID.equals(
+                                        evaluation.getTransaction()
+                                                .getTransactionId()))
+                        .toList();
+
+        assertEquals(1, evaluations.size());
+
+        TransactionEvaluation evaluation = evaluations.get(0);
+
+        assertEquals(2_500_000_000L, evaluation.getFraudScore());
+
+        assertTrue(evaluation.isFlagged());
+
+        assertEquals(
+                DecisionReason.SCORE_THRESHOLD_EXCEEDED,
+                evaluation.getDecisionReason()
+        );
+
+        // Independently verify the raw PostgreSQL value
+        Long databaseScore = jdbcTemplate.queryForObject(
+                """
+                SELECT fraud_score
+                FROM transaction_evaluations
+                WHERE id = ?
+                """,
+                Long.class,
+                evaluation.getId()
+        );
+
+        assertEquals(2_500_000_000L, databaseScore);
+
+        // Verify individual rule results
+        List<EvaluationRuleResult> ruleResults =
+                evaluationRuleResultRepository.findAll()
+                        .stream()
+                        .filter(result ->
+                                evaluation.getId().equals(
+                                        result.getTransactionEvaluation()
+                                                .getId()))
+                        .toList();
+
+        assertEquals(2, ruleResults.size());
+
+        assertTrue(
+                ruleResults.stream()
+                        .allMatch(EvaluationRuleResult::isMatched)
+        );
+
+        List<Integer> appliedWeights = ruleResults.stream()
+                .map(EvaluationRuleResult::getWeightApplied)
+                .sorted()
+                .toList();
+
+        assertEquals(
+                List.of(500_000_000, 2_000_000_000),
+                appliedWeights
+        );
     }
 
     @Test
@@ -520,14 +650,14 @@ class TransactionServiceImplIntegrationTest {
             assertNotNull(secondEvaluation);
 
             // Verify the first transaction's evaluation.
-            assertEquals(70, firstEvaluation.getFraudScore());
+            assertEquals(70L, firstEvaluation.getFraudScore());
             assertTrue(firstEvaluation.isFlagged());
 
             assertEquals(DecisionReason.SCORE_THRESHOLD_EXCEEDED,
                     firstEvaluation.getDecisionReason());
 
             // Verify the second transaction's evaluation.
-            assertEquals(0, secondEvaluation.getFraudScore());
+            assertEquals(0L, secondEvaluation.getFraudScore());
             assertFalse(secondEvaluation.isFlagged());
 
             assertEquals(DecisionReason.BELOW_THRESHOLD, secondEvaluation.getDecisionReason());
@@ -728,7 +858,7 @@ class TransactionServiceImplIntegrationTest {
 
         assertNotNull(savedEvaluation);
 
-        assertEquals(70, savedEvaluation.getFraudScore());
+        assertEquals(70L, savedEvaluation.getFraudScore());
 
         assertTrue(savedEvaluation.isFlagged());
 
@@ -1025,7 +1155,7 @@ class TransactionServiceImplIntegrationTest {
 
         Rule savedRule = ruleRepository.save(rule);
 
-        createdRuleId = savedRule.getId();
+        createdRuleIds.add(savedRule.getId());
 
         return savedRule;
     }

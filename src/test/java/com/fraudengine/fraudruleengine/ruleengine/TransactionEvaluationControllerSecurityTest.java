@@ -52,7 +52,7 @@ class TransactionEvaluationControllerSecurityTest {
     @BeforeEach
     void setUp() {
         when(queryService.getTransactionEvaluation(TRANSACTION_ID)).thenReturn(
-                new TransactionEvaluationDto(42L, TRANSACTION_ID, 70, true,
+                new TransactionEvaluationDto(42L, TRANSACTION_ID, 70L, true,
                         DecisionReason.SCORE_THRESHOLD_EXCEEDED,
                         LocalDateTime.of(2026, 11, 25, 10, 0)));
         RuleSnapshot snapshot = new RuleSnapshot(7L, "High Value", RuleType.SOFT,
@@ -102,7 +102,7 @@ class TransactionEvaluationControllerSecurityTest {
         var json = objectMapper.readTree(response.body());
         assertEquals(42L, json.get("transactionEvaluationId").asLong());
         assertEquals(TRANSACTION_ID, json.get("transactionId").asText());
-        assertEquals(70, json.get("fraudScore").asInt());
+        assertEquals(70L, json.get("fraudScore").asLong());
         assertTrue(json.get("flagged").asBoolean());
         assertEquals("SCORE_THRESHOLD_EXCEEDED", json.get("decisionReason").asText());
         assertEquals(LocalDateTime.of(2026, 11, 25, 10, 0), LocalDateTime.parse(json.get("evaluatedAt").asText()));
@@ -135,7 +135,7 @@ class TransactionEvaluationControllerSecurityTest {
         var json = objectMapper.readTree(response.body());
         assertEquals(42L, json.get("transactionEvaluationId").asLong());
         assertEquals(TRANSACTION_ID, json.get("transactionId").asText());
-        assertEquals(70, json.get("fraudScore").asInt());
+        assertEquals(70L, json.get("fraudScore").asLong());
         assertTrue(json.get("flagged").asBoolean());
         assertEquals("SCORE_THRESHOLD_EXCEEDED", json.get("decisionReason").asText());
         assertEquals(LocalDateTime.of(2026, 11, 25, 10, 0), LocalDateTime.parse(json.get("evaluatedAt").asText()));

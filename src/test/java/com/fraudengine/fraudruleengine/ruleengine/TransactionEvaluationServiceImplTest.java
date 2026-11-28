@@ -185,7 +185,7 @@ public class TransactionEvaluationServiceImplTest {
 
         TransactionEvaluation capturedEvaluation = captureSavedEvaluation();
 
-        assertDecision(transactionEvaluationDto, capturedEvaluation, 0, false, DecisionReason.BELOW_THRESHOLD);
+        assertDecision(transactionEvaluationDto, capturedEvaluation, 0L, false, DecisionReason.BELOW_THRESHOLD);
 
         assertTrue(capturedEvaluation.getEvaluationRuleResultList().isEmpty());
 
@@ -203,49 +203,49 @@ public class TransactionEvaluationServiceImplTest {
                         List.of(
                                 soft(30, amountAbove(50000), NOT_MATCHED, 0),
                                 soft(40, amountAbove(50000), NOT_MATCHED, 0)),
-                        0, false, DecisionReason.BELOW_THRESHOLD),
+                        0L, false, DecisionReason.BELOW_THRESHOLD),
 
                 Arguments.of("one matching soft rule",
                         List.of(
                                 soft(30, amountAbove(25000), MATCHED, 30)),
-                        30, false, DecisionReason.BELOW_THRESHOLD),
+                        30L, false, DecisionReason.BELOW_THRESHOLD),
 
                 Arguments.of("multiple matching soft rules below threshold",
                         List.of(
                                 soft(20, amountAbove(25000), MATCHED, 20),
                                 soft(30, amountAbove(25000), MATCHED, 30)),
-                        50, false, DecisionReason.BELOW_THRESHOLD),
+                        50L, false, DecisionReason.BELOW_THRESHOLD),
 
                 Arguments.of("matching and non-matching soft rules",
                         List.of(
                                 soft(30, amountAbove(25000), MATCHED, 30),
                                 soft(45, amountAbove(50000), NOT_MATCHED, 0),
                                 soft(25, amountAbove(25000), MATCHED, 25)),
-                        55, false, DecisionReason.BELOW_THRESHOLD),
+                        55L, false, DecisionReason.BELOW_THRESHOLD),
 
                 Arguments.of("score of 69 is just below threshold",
                         List.of(
                                 soft(40, amountAbove(25000), MATCHED, 40),
                                 soft(29, amountAbove(25000), MATCHED, 29)),
-                        69, false, DecisionReason.BELOW_THRESHOLD),
+                        69L, false, DecisionReason.BELOW_THRESHOLD),
 
                 Arguments.of("score of exactly 70 reaches threshold",
                         List.of(
                                 soft(40, amountAbove(25000), MATCHED, 40),
                                 soft(30, amountAbove(25000), MATCHED, 30)),
-                        70, true, DecisionReason.SCORE_THRESHOLD_EXCEEDED),
+                        70L, true, DecisionReason.SCORE_THRESHOLD_EXCEEDED),
 
                 Arguments.of("score of 71 is above threshold",
                         List.of(
                                 soft(40, amountAbove(25000), MATCHED, 40),
                                 soft(31, amountAbove(25000), MATCHED, 31)),
-                        71, true, DecisionReason.SCORE_THRESHOLD_EXCEEDED)
+                        71L, true, DecisionReason.SCORE_THRESHOLD_EXCEEDED)
         );
     }
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("softRuleScenarios")
-    void shouldDecideFromSoftRuleScore(String scenario, List<RuleCase> ruleCases, int expectedScore, boolean expectedFlagged, DecisionReason expectedReason) {
+    void shouldDecideFromSoftRuleScore(String scenario, List<RuleCase> ruleCases, long expectedScore, boolean expectedFlagged, DecisionReason expectedReason) {
 
         assertScenario(ruleCases, expectedScore, expectedFlagged, expectedReason);
     }
@@ -260,33 +260,84 @@ public class TransactionEvaluationServiceImplTest {
                 Arguments.of("non-matching hard rule",
                         List.of(
                                 hard(amountAbove(50000), NOT_MATCHED)),
-                        0, false, DecisionReason.BELOW_THRESHOLD),
+                        0L, false, DecisionReason.BELOW_THRESHOLD),
 
                 Arguments.of("matching hard rule with matching soft rules below threshold",
                         List.of(
                                 hard(amountAbove(25000), MATCHED),
                                 soft(20, amountAbove(25000), MATCHED, 20)),
-                        20, true, DecisionReason.HARD_RULE_MATCH),
+                        20L, true, DecisionReason.HARD_RULE_MATCH),
 
                 Arguments.of("matching hard rule with matching soft rules above threshold",
                         List.of(
                                 soft(40, amountAbove(25000), MATCHED, 40),
                                 soft(35, amountAbove(25000), MATCHED, 35),
                                 hard(amountAbove(25000), MATCHED)),
-                        75, true, DecisionReason.HARD_RULE_MATCH),
+                        75L, true, DecisionReason.HARD_RULE_MATCH),
 
                 Arguments.of("non-matching hard rule with matching soft rules above threshold",
                         List.of(
                                 hard(amountAbove(50000), NOT_MATCHED),
                                 soft(40, amountAbove(25000), MATCHED, 40),
                                 soft(35, amountAbove(25000), MATCHED, 35)),
-                        75, true, DecisionReason.SCORE_THRESHOLD_EXCEEDED)
+                        75L, true, DecisionReason.SCORE_THRESHOLD_EXCEEDED)
+        );
+    }
+
+    @Test
+    void shouldFlagTransactionWhenFraudScoreExceedsIntegerMaxValue() {
+
+        // Arrange
+        Rule ruleOne = rule(
+                601L,
+                "High Weight Rule One",
+                RuleType.SOFT,
+                2_000_000_000,
+                1,
+                amountAbove(25000)
+        );
+
+        Rule ruleTwo = rule(
+                602L,
+                "High Weight Rule Two",
+                RuleType.SOFT,
+                500_000_000,
+                1,
+                amountAbove(25000)
+        );
+
+        when(ruleRepository.findRulesByActive(true))
+                .thenReturn(List.of(ruleOne, ruleTwo));
+
+        // Act
+        TransactionEvaluationDto result =
+                transactionEvaluationService.evaluateTransaction(transaction);
+
+        TransactionEvaluation capturedEvaluation =
+                captureSavedEvaluation();
+
+        // Assert
+        assertAll(
+                () -> assertEquals(
+                        2_500_000_000L,
+                        result.getFraudScore().longValue()
+                ),
+                () -> assertTrue(result.isFlagged()),
+                () -> assertEquals(
+                        DecisionReason.SCORE_THRESHOLD_EXCEEDED,
+                        result.getDecisionReason()
+                ),
+                () -> assertEquals(
+                        2_500_000_000L,
+                        capturedEvaluation.getFraudScore().longValue()
+                ),
+                () -> assertTrue(capturedEvaluation.isFlagged())
         );
     }
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("hardRuleScenarios")
-    void shouldApplyHardRulePrecedence(String scenario, List<RuleCase> ruleCases, int expectedScore, boolean expectedFlagged, DecisionReason expectedReason) {
+    void shouldApplyHardRulePrecedence(String scenario, List<RuleCase> ruleCases, long expectedScore, boolean expectedFlagged, DecisionReason expectedReason) {
 
         assertScenario(ruleCases, expectedScore, expectedFlagged, expectedReason);
     }
@@ -465,7 +516,7 @@ public class TransactionEvaluationServiceImplTest {
 
         assertTrue(transactionEvaluationDto.isFlagged());
 
-        assertEquals(0, transactionEvaluationDto.getFraudScore());
+        assertEquals(0L, transactionEvaluationDto.getFraudScore());
 
         verify(evaluationRuleResultRepository).saveAll(anyList());
 
@@ -475,7 +526,7 @@ public class TransactionEvaluationServiceImplTest {
 
         TransactionEvaluation capturedEvaluation = evaluationCaptor.getValue();
 
-        assertEquals(0, capturedEvaluation.getFraudScore());
+        assertEquals(0L, capturedEvaluation.getFraudScore());
 
         List<EvaluationRuleResult> capturedRuleResults = capturedEvaluation.getEvaluationRuleResultList();
 
@@ -592,7 +643,7 @@ public class TransactionEvaluationServiceImplTest {
         return rule;
     }
 
-    private void assertScenario(List<RuleCase> ruleCases, int expectedScore, boolean expectedFlagged, DecisionReason expectedReason) {
+    private void assertScenario(List<RuleCase> ruleCases, long expectedScore, boolean expectedFlagged, DecisionReason expectedReason) {
 
         List<Rule> rules = new ArrayList<>();
         for (int i = 0; i < ruleCases.size(); i++) {
@@ -618,7 +669,7 @@ public class TransactionEvaluationServiceImplTest {
         assertEquals(capturedRuleResults, captureSavedRuleResults());
     }
 
-    private void assertDecision(TransactionEvaluationDto transactionEvaluationDto, TransactionEvaluation capturedEvaluation, int expectedScore, boolean expectedFlagged, DecisionReason expectedReason) {
+    private void assertDecision(TransactionEvaluationDto transactionEvaluationDto, TransactionEvaluation capturedEvaluation, long expectedScore, boolean expectedFlagged, DecisionReason expectedReason) {
 
         // returned DTO
         assertEquals(TRANSACTION_ID, transactionEvaluationDto.getTransactionId());

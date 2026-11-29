@@ -62,6 +62,10 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/transactions/*/evaluation")
                         .hasAnyRole("EVALUATION_VIEWER", "FRAUD_ANALYST")
 
+                        // Only RULE_ADMIN can initiate DLT replay
+                        .requestMatchers(HttpMethod.POST, "/api/admin/dlt/reprocess")
+                        .hasRole("RULE_ADMIN")
+
                         .anyRequest().authenticated()
                 )
                 .oauth2ResourceServer(oauth2 -> oauth2

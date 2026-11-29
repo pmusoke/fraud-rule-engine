@@ -141,6 +141,11 @@ describe('payload metadata', () => {
     expect(typeof toPayload(state).weight).toBe('number');
   });
 
+  it.each([['1', 1], ['99', 99], ['100', 100]])('sends the boundary weight %j as the JSON number %d', (weight, expected) => {
+    const state = apply(initialFormState(), { type: 'setWeight', weight });
+    expect(JSON.parse(JSON.stringify(toPayload(state)))).toHaveProperty('weight', expected);
+  });
+
   it('always sends weight null for hard rules, even if a weight was typed earlier', () => {
     const state = apply(initialFormState(), { type: 'setWeight', weight: '40' }, { type: 'setRuleType', ruleType: 'HARD' });
     expect(toPayload(state).weight).toBeNull();

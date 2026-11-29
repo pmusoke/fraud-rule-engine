@@ -12,6 +12,8 @@ import java.util.Objects;
 @Component
 public class RuleValidator {
 
+    private static final int MAX_SOFT_RULE_WEIGHT = 100;
+
     public void validateRuleMetadata(RuleType ruleType, Integer weight) {
 
         if (ruleType == null) {
@@ -22,6 +24,10 @@ public class RuleValidator {
 
             if (weight == null || weight <= 0) {
                 throw new RuleValidationException("Weight must be positive for soft rule");
+            }
+
+            if (weight > MAX_SOFT_RULE_WEIGHT) {
+                throw new RuleValidationException("Weight must not exceed " + MAX_SOFT_RULE_WEIGHT + " for soft rule");
             }
         }
 

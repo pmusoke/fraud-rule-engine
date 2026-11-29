@@ -33,7 +33,14 @@ describe('rule summary', () => {
   it('describes the outcome and status of hard and soft rules', () => {
     const soft = { ...initialFormState(), weight: '40' };
     expect(describeOutcome(soft)).toBe('This soft rule adds 40 points to the fraud score when');
+    expect(describeOutcome({ ...soft, weight: '100' })).toBe('This soft rule adds 100 points to the fraud score when');
+    expect(describeOutcome({ ...soft, weight: '1' })).toBe('This soft rule adds 1 point to the fraud score when');
+    // A weight the backend would reject is not presented as a real score
+    expect(describeOutcome({ ...soft, weight: '101' })).toBe('This soft rule adds a weighted number of points to the fraud score when');
     expect(describeOutcome({ ...soft, ruleType: 'HARD' })).toBe('This hard rule flags the transaction immediately when');
+    expect(describeOutcome({ ...soft, ruleType: 'HARD', weight: '2147483647' })).toBe(
+      'This hard rule flags the transaction immediately when',
+    );
     expect(describeStatus({ ...soft, active: false })).toMatch(/^Inactive/);
     expect(describeStatus({ ...soft, active: true })).toMatch(/^Active/);
   });

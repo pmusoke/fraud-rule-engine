@@ -8,8 +8,8 @@ import {
   MAX_GROUP_DEPTH,
   RULE_NAME_MAX_LENGTH,
   STRING_VALUE_MAX_LENGTH,
-  WEIGHT_MAX,
-  WEIGHT_MIN,
+  MAX_SOFT_RULE_WEIGHT,
+  MIN_SOFT_RULE_WEIGHT,
   getField,
   isOperatorSupported,
 } from './fieldSchema';
@@ -60,11 +60,11 @@ export function validateWeight(weight: string): string | undefined {
     return 'Weight must be a whole number.';
   }
   const value = Number(trimmed);
-  if (value < WEIGHT_MIN) {
+  if (value < MIN_SOFT_RULE_WEIGHT) {
     return 'Weight must be greater than 0.';
   }
-  if (value > WEIGHT_MAX) {
-    return `Weight must be ${WEIGHT_MAX.toLocaleString('en-GB')} or less.`;
+  if (value > MAX_SOFT_RULE_WEIGHT) {
+    return `Weight must be ${MAX_SOFT_RULE_WEIGHT} or less.`;
   }
   return undefined;
 }

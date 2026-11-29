@@ -17,6 +17,11 @@ import java.net.http.HttpResponse;
 import java.util.List;
 import java.util.Map;
 
+import com.fraudengine.fraudruleengine.models.Rule;
+import com.fraudengine.fraudruleengine.repository.RuleRepository;
+import com.fraudengine.fraudruleengine.repository.RuleVersionRepository;
+import org.springframework.beans.factory.annotation.Autowired;
+
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.when;
 
@@ -36,6 +41,12 @@ class RuleControllerValidationIntegrationTest {
 
     @MockitoBean
     private JwtDecoder jwtDecoder;
+
+    @Autowired
+    private RuleRepository ruleRepository;
+
+    @Autowired
+    private RuleVersionRepository ruleVersionRepository;
 
     private final HttpClient client = HttpClient.newHttpClient();
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -117,6 +128,173 @@ class RuleControllerValidationIntegrationTest {
         assertEquals(401, post(body, null).statusCode());
     }
 
+    @Test
+    void softRuleAboveMaximumWeightShouldReturnBadRequest()
+            throws Exception {
+
+        String body = """
+            {
+                "name": "Soft rule above maximum",
+                "ruleType": "SOFT",
+                "weight": 101,
+                "active": true,
+                "conditions": {
+                    "type": "CONDITION",
+                    "field": "amount",
+                    "operator": "GT",
+                    "value": 1000
+                }
+            }
+            """;
+
+        assertBadRequest(
+                post(body, tokenFor("RULE_ADMIN")),
+                "Weight must not exceed 100 for soft rule");
+    }
+
+    @Test
+    void softRuleAtMaximumWeightShouldBeCreated()
+            throws Exception {
+
+        String body = """
+            {
+                "name": "Soft rule at maximum weight",
+                "ruleType": "SOFT",
+                "weight": 100,
+                "active": false,
+                "conditions": {
+                    "type": "CONDITION",
+                    "field": "amount",
+                    "operator": "GT",
+                    "value": 1000
+                }
+            }
+            """;
+
+        var response = post(body, tokenFor("RULE_ADMIN"));
+
+        assertEquals(201, response.statusCode(), response.body());
+
+        JsonNode json = objectMapper.readTree(response.body());
+
+        assertEquals(100, json.get("weight").asInt());
+    }
+
+    @Test
+    void shouldEnforceMaximumWeightWhenUpdatingRule()
+            throws Exception {
+
+        String token = tokenFor("RULE_ADMIN");
+
+        String createBody = """
+            {
+                "name": "Weight limit update test",
+                "ruleType": "SOFT",
+                "weight": 50,
+                "active": false,
+                "conditions": {
+                    "type": "CONDITION",
+                    "field": "amount",
+                    "operator": "GT",
+                    "value": 1000
+                }
+            }
+            """;
+
+        // Create the original rule
+        var createResponse = post(createBody, token);
+
+        assertEquals(201, createResponse.statusCode(),
+                createResponse.body());
+
+        Rule originalRule = ruleRepository.findAll().stream()
+                .filter(rule -> rule.getName()
+                        .equals("Weight limit update test"))
+                .findFirst()
+                .orElseThrow();
+
+        Long ruleId = originalRule.getId();
+        Integer originalVersion = originalRule.getVersionNumber();
+
+        try {
+
+            assertEquals(50, originalRule.getWeight());
+
+            assertEquals(1, ruleVersionRepository
+                    .findByRule_IdOrderByVersionNumberDesc(ruleId)
+                    .size());
+
+            String updateBody = """
+                {
+                    "expectedVersion": %d,
+                    "name": "Weight limit update test",
+                    "ruleType": "SOFT",
+                    "weight": %d,
+                    "active": false,
+                    "conditions": {
+                        "type": "CONDITION",
+                        "field": "amount",
+                        "operator": "GT",
+                        "value": 1000
+                    }
+                }
+                """;
+
+            // Attempt an invalid update
+            var invalidResponse = put(
+                    ruleId,
+                    updateBody.formatted(originalVersion, 101),
+                    token);
+
+            assertBadRequest(
+                    invalidResponse,
+                    "Weight must not exceed 100 for soft rule");
+
+            // Verify that the rejected update changed nothing
+            Rule unchangedRule = ruleRepository.findById(ruleId)
+                    .orElseThrow();
+
+            assertEquals(50, unchangedRule.getWeight());
+            assertEquals(originalVersion,
+                    unchangedRule.getVersionNumber());
+
+            assertEquals(1, ruleVersionRepository
+                    .findByRule_IdOrderByVersionNumberDesc(ruleId)
+                    .size());
+
+            // Attempt a valid update
+            var validResponse = put(
+                    ruleId,
+                    updateBody.formatted(originalVersion, 100),
+                    token);
+
+            assertEquals(200, validResponse.statusCode(),
+                    validResponse.body());
+
+            // Verify the successful update
+            Rule updatedRule = ruleRepository.findById(ruleId)
+                    .orElseThrow();
+
+            assertEquals(100, updatedRule.getWeight());
+            assertEquals(originalVersion + 1,
+                    updatedRule.getVersionNumber());
+
+            assertEquals(2, ruleVersionRepository
+                    .findByRule_IdOrderByVersionNumberDesc(ruleId)
+                    .size());
+
+        } finally {
+
+            // Remove the test rule and its historical versions
+            ruleVersionRepository.deleteAll(
+                    ruleVersionRepository
+                            .findByRule_IdOrderByVersionNumberDesc(ruleId));
+
+            ruleVersionRepository.flush();
+            ruleRepository.deleteById(ruleId);
+        }
+    }
+
     private void assertBadRequest(HttpResponse<String> response, String expectedMessage) {
         assertEquals(400, response.statusCode(), response.body());
 
@@ -151,5 +329,24 @@ class RuleControllerValidationIntegrationTest {
         }
 
         return client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> put(
+            Long ruleId, String body, String token) throws Exception {
+
+        HttpRequest.Builder builder = HttpRequest.newBuilder()
+                .uri(URI.create(
+                        "http://localhost:" + port + RULES + "/" + ruleId))
+                .header("Accept", "application/json")
+                .header("Content-Type", "application/json")
+                .PUT(HttpRequest.BodyPublishers.ofString(body));
+
+        if (token != null) {
+            builder.header("Authorization", "Bearer " + token);
+        }
+
+        return client.send(
+                builder.build(),
+                HttpResponse.BodyHandlers.ofString());
     }
 }

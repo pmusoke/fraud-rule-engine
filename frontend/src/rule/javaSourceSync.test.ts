@@ -7,7 +7,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { CATEGORIES, COUNTRIES, CURRENCIES, DEVICE_TYPES, RULE_TYPES, TRANSACTION_TYPES } from './enums.generated';
-import { COMPARISON_OPERATORS, EQUALITY_OPERATORS, FIELD_NAMES, FIELDS, getField } from './fieldSchema';
+import { COMPARISON_OPERATORS, EQUALITY_OPERATORS, FIELD_NAMES, FIELDS, MAX_SOFT_RULE_WEIGHT, getField } from './fieldSchema';
 
 const javaRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../../src/main/java/com/fraudengine/fraudruleengine');
 const available = existsSync(resolve(javaRoot, 'ruleengine/RuleValidator.java'));
@@ -87,6 +87,14 @@ describe.skipIf(!available)('frontend definitions match the Java implementation'
       const expected = comparisonFields.includes(field) ? COMPARISON_OPERATORS : EQUALITY_OPERATORS;
       expect(getField(field).operators, field).toEqual(expected);
     }
+  });
+
+  it('maximum SOFT rule weight matches RuleValidator.MAX_SOFT_RULE_WEIGHT', () => {
+    const source = read('ruleengine/RuleValidator.java');
+    const match = /MAX_SOFT_RULE_WEIGHT\s*=\s*(\d+)\s*;/.exec(source);
+    expect(match, 'MAX_SOFT_RULE_WEIGHT not found in RuleValidator').not.toBeNull();
+    expect(MAX_SOFT_RULE_WEIGHT).toBe(Number(match?.[1]));
+    expect(methodBody(source, 'public void validateRuleMetadata(')).toContain('weight > MAX_SOFT_RULE_WEIGHT');
   });
 
   it('value types match RuleValidator.validateValue', () => {

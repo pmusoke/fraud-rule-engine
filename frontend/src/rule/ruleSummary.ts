@@ -3,7 +3,7 @@
 import { FRAUD_SCORE_THRESHOLD, enumOptionLabel, getField, operatorLabel } from './fieldSchema';
 import { parseWeight, type RuleFormState } from './ruleForm';
 import { toUtcInstant, type ConditionNode, type GroupNode } from './ruleTree';
-import { validateAmount } from './validateRule';
+import { validateAmount, validateWeight } from './validateRule';
 
 const NUMBER_FORMAT = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 4 });
 
@@ -50,7 +50,8 @@ export function describeOutcome(state: RuleFormState): string {
   if (state.ruleType === 'HARD') {
     return 'This hard rule flags the transaction immediately when';
   }
-  const weight = parseWeight(state.weight);
+  // Only state the points for a weight the backend will accept
+  const weight = validateWeight(state.weight) === undefined ? parseWeight(state.weight) : null;
   const points = weight === null ? 'a weighted number of' : NUMBER_FORMAT.format(weight);
   return `This soft rule adds ${points} point${weight === 1 ? '' : 's'} to the fraud score when`;
 }

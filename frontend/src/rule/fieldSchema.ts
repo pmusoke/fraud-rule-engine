@@ -72,9 +72,10 @@ export const STRING_VALUE_MAX_LENGTH = 255;
 // Rule.name is VARCHAR(255) NOT NULL; RuleDto.name is @NotBlank.
 export const RULE_NAME_MAX_LENGTH = 255;
 
-// Rule.weight / RuleDto.weight are java.lang.Integer; SOFT weights must be > 0 (RuleValidator.validateRuleMetadata).
-export const WEIGHT_MIN = 1;
-export const WEIGHT_MAX = 2_147_483_647;
+// SOFT rule weights must be whole numbers from 1 to 100 (RuleValidator.validateRuleMetadata, MAX_SOFT_RULE_WEIGHT).
+// HARD rules have no weight and always send null.
+export const MIN_SOFT_RULE_WEIGHT = 1;
+export const MAX_SOFT_RULE_WEIGHT = 100;
 
 // TransactionEvaluationServiceImpl flags a transaction when the summed SOFT weights reach this score.
 export const FRAUD_SCORE_THRESHOLD = 70;

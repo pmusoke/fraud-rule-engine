@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_GROUP_DEPTH, WEIGHT_MAX } from './fieldSchema';
+import { MAX_GROUP_DEPTH, MAX_SOFT_RULE_WEIGHT } from './fieldSchema';
 import { initialFormState, type RuleFormState } from './ruleForm';
 import { createCondition, createGroup, type ConditionNode, type GroupNode, type RuleNode } from './ruleTree';
 import { validateAmount, validateCondition, validateName, validateRuleForm, validateWeight } from './validateRule';
@@ -28,16 +28,47 @@ describe('HARD / SOFT weight validation', () => {
     expect(validateWeight('ten')).toBe('Weight must be a whole number.');
   });
 
-  it('enforces the Java Integer range', () => {
-    expect(validateWeight(String(WEIGHT_MAX))).toBeUndefined();
-    expect(validateWeight(String(WEIGHT_MAX + 1))).toMatch(/or less/);
+  it('caps soft rule weights at 100', () => {
+    expect(MAX_SOFT_RULE_WEIGHT).toBe(100);
   });
 
-  it('ignores the weight input for hard rules (weight is sent as null)', () => {
-    const result = validateRuleForm(form({ ruleType: 'HARD', weight: 'not a number' }));
+  it.each(['1', '99', '100', ' 100 '])('accepts a soft rule weight of %j', (weight) => {
+    expect(validateWeight(weight)).toBeUndefined();
+    const result = validateRuleForm(form({ ruleType: 'SOFT', weight }));
     expect(result.weightError).toBeUndefined();
     expect(result.isValid).toBe(true);
   });
+
+  it.each([
+    ['101', 'Weight must be 100 or less.'],
+    ['1000', 'Weight must be 100 or less.'],
+    ['2147483647', 'Weight must be 100 or less.'],
+    ['2147483648', 'Weight must be 100 or less.'],
+    ['99999999999999999999', 'Weight must be 100 or less.'],
+    ['0', 'Weight must be greater than 0.'],
+    ['000', 'Weight must be greater than 0.'],
+    ['-1', 'Weight must be a whole number.'],
+    ['-100', 'Weight must be a whole number.'],
+    ['2.5', 'Weight must be a whole number.'],
+    ['50.0', 'Weight must be a whole number.'],
+    ['1e2', 'Weight must be a whole number.'],
+    ['', 'Soft rules need a weight.'],
+    ['   ', 'Soft rules need a weight.'],
+  ])('rejects a soft rule weight of %j', (weight, message) => {
+    expect(validateWeight(weight)).toBe(message);
+    const result = validateRuleForm(form({ ruleType: 'SOFT', weight }));
+    expect(result.weightError).toBe(message);
+    expect(result.isValid).toBe(false);
+  });
+
+  it.each(['', '40', '101', '2147483647', 'not a number'])(
+    'ignores the weight input %j for hard rules (weight is sent as null)',
+    (weight) => {
+      const result = validateRuleForm(form({ ruleType: 'HARD', weight }));
+      expect(result.weightError).toBeUndefined();
+      expect(result.isValid).toBe(true);
+    },
+  );
 });
 
 describe('rule name validation', () => {

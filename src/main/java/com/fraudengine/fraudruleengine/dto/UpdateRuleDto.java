@@ -2,6 +2,7 @@ package com.fraudengine.fraudruleengine.dto;
 
 import com.fraudengine.fraudruleengine.enums.RuleType;
 import com.fraudengine.fraudruleengine.ruleengine.RuleNode;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
@@ -18,6 +19,12 @@ public class UpdateRuleDto {
     @NotNull
     private RuleType ruleType;
 
+    @Schema(
+            description = "Weight from 1 to 100 inclusive for SOFT rules. Must be null for HARD rules.",
+            minimum = "1",
+            maximum = "100",
+            example = "40"
+    )
     private Integer weight;
 
     private boolean active;

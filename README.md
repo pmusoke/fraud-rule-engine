@@ -72,7 +72,7 @@ The Fraud Rule Engine addresses these challenges through configurable rule defin
 ### Score-Based Fraud Detection
 
 - Support hard rules that independently qualify a transaction for flagging when matched.
-- Support weighted soft rules that contribute towards an accumulated fraud score.
+- Support weighted soft rules with individual weights ranging from 1 to 100 inclusive that contribute towards an accumulated fraud score.
 - Flag transactions when the accumulated fraud score is equal to or greater than the predefined threshold of 70.
 - Evaluate multiple active rules concurrently.
 - Use 64-bit cumulative fraud scores to prevent integer overflow when aggregating individual rule weights.
@@ -342,7 +342,7 @@ The engine supports two types of fraud detection rules:
 | Rule Type | Behaviour | Weight |
 |---|---|---|
 | HARD | A matching rule independently qualifies a transaction for flagging. | Not applicable |
-| SOFT | A matching rule contributes its assigned weight towards the accumulated fraud score. | Positive integer |
+| SOFT | A matching rule contributes its assigned weight towards the accumulated fraud score. | Integer from 1 to 100 inclusive |
 
 ### Dynamic Condition Structure
 
@@ -445,7 +445,9 @@ Validation includes:
 - Supported comparison operators.
 - Compatibility between transaction field types and configured values.
 - Valid logical operators and condition group structures.
-- Positive weights for soft rules.
+- Individual soft rule weights must be between 1 and 100 inclusive.
+- The maximum weight restriction is enforced by the backend during both rule creation and rule updates.
+- The administrative frontend validates the weight range before submitting a rule creation request.
 - Absence of weights for hard rules.
 
 This reduces the risk of invalid rule configurations causing runtime evaluation failures.
@@ -471,7 +473,9 @@ For example:
 | Suspicious Device | SOFT | 20 | No | 0 |
 | **Total Fraud Score** | | | | **70** |
 
-The predefined fraud score threshold is 70. In this example, the transaction is flagged because the accumulated score is equal to the threshold.
+Individual soft rule weights are represented using 32-bit integers and are restricted to a range of 1 to 100 inclusive. Cumulative fraud scores are calculated and persisted using 64-bit integers to prevent 32-bit integer overflow when aggregating matching rule weights.
+
+The maximum individual rule weight is independent of the cumulative fraud score threshold. The accumulated fraud score may therefore exceed 100 when multiple soft rules match a transaction.
 
 Individual soft rule weights are represented using 32-bit integers, while cumulative fraud scores are calculated and persisted using 64-bit integers. This prevents integer overflow when multiple high-weight rules contribute towards the accumulated score.
 
@@ -1265,9 +1269,11 @@ The latest successful automated test executions produced the following results:
 
 | Test Suite | Tests Executed | Passed | Failed |
 |---|---:|---:|---:|
-| Backend | 401 | 401 | 0 |
-| Frontend | 65 | 65 | 0 |
-| **Total** | **466** | **466** | **0** |
+| Backend | 410 | 410 | 0 |
+| Frontend | 91 | 91 | 0 |
+| **Total** | **501** | **501** | **0** |
+
+The frontend test results above include the five Java source consistency tests executed in a development environment containing both the frontend and backend source code. During the frontend Docker image build, 86 tests pass and these five source consistency tests are skipped because the backend Java sources are outside the frontend build context.
 
 ### Backend Testing Scope
 

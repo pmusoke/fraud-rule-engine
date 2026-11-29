@@ -541,4 +541,27 @@ public class RuleValidatorTest {
 
         assertEquals("Value: " + value.name() + " is invalid for field: " + field, exception.getMessage());
     }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 99, 100})
+    void shouldAcceptSoftRuleWeightWithinPermittedRange(int weight) {
+
+        assertDoesNotThrow(
+                () -> ruleValidator.validateRuleMetadata(
+                        RuleType.SOFT, weight));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {101, 1000, Integer.MAX_VALUE})
+    void shouldRejectSoftRuleWeightAboveMaximum(int weight) {
+
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class,
+                () -> ruleValidator.validateRuleMetadata(
+                        RuleType.SOFT, weight));
+
+        assertEquals(
+                "Weight must not exceed 100 for soft rule",
+                exception.getMessage());
+    }
 }

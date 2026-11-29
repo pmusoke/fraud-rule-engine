@@ -1,5 +1,5 @@
 import type { Dispatch } from 'react';
-import { FRAUD_SCORE_THRESHOLD, RULE_NAME_MAX_LENGTH, WEIGHT_MAX } from '../rule/fieldSchema';
+import { FRAUD_SCORE_THRESHOLD, MAX_SOFT_RULE_WEIGHT, MIN_SOFT_RULE_WEIGHT, RULE_NAME_MAX_LENGTH } from '../rule/fieldSchema';
 import type { RuleFormAction, RuleFormState, RuleType } from '../rule/ruleForm';
 
 interface RuleDetailsCardProps {
@@ -93,6 +93,7 @@ export function RuleDetailsCard({ form, dispatch, nameError, weightError, showAl
                 className={`input ${visibleWeightError ? 'input--invalid' : ''}`}
                 type="text"
                 inputMode="numeric"
+                maxLength={String(MAX_SOFT_RULE_WEIGHT).length + 1}
                 value={form.weight}
                 placeholder="e.g. 40"
                 autoComplete="off"
@@ -107,7 +108,7 @@ export function RuleDetailsCard({ form, dispatch, nameError, weightError, showAl
                 </p>
               ) : (
                 <p id="rule-weight-hint" className="field-hint">
-                  Whole number from 1 to {WEIGHT_MAX.toLocaleString('en-GB')}.
+                  Whole number from {MIN_SOFT_RULE_WEIGHT} to {MAX_SOFT_RULE_WEIGHT}.
                 </p>
               )}
             </div>

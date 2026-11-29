@@ -6,7 +6,7 @@
 // (served silently from the Keycloak SSO session when one exists).
 
 import Keycloak from 'keycloak-js';
-import { config, RULE_ADMIN_ROLE } from '../config';
+import { config, RULE_ADMIN_ROLE, RULE_VIEWER_ROLE } from '../config';
 
 const keycloak = new Keycloak({
   url: config.keycloakUrl,
@@ -22,6 +22,7 @@ export interface AuthenticatedUser {
   readonly displayName: string;
   readonly roles: readonly string[];
   readonly isRuleAdmin: boolean;
+  readonly isRuleViewer: boolean;
 }
 
 let initialised: Promise<void> | undefined;
@@ -55,6 +56,7 @@ export function getUser(): AuthenticatedUser {
     displayName: token?.name?.trim() || username,
     roles,
     isRuleAdmin: roles.includes(RULE_ADMIN_ROLE),
+    isRuleViewer: roles.includes(RULE_VIEWER_ROLE),
   };
 }
 

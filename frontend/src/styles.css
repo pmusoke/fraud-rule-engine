@@ -1073,3 +1073,146 @@ fieldset:disabled .choice-card {
     width: 100%;
   }
 }
+
+/* ---------------------------------------------------------------------
+   Section tabs
+   --------------------------------------------------------------------- */
+
+.tabs {
+  background: var(--color-brand-dark);
+}
+
+.tabs__inner {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 0 32px;
+  display: flex;
+  gap: 4px;
+}
+
+.tabs__tab {
+  appearance: none;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.75);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  padding: 10px 14px 9px;
+  cursor: pointer;
+}
+
+.tabs__tab:hover {
+  color: #fff;
+}
+
+.tabs__tab:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -4px;
+}
+
+.tabs__tab--active {
+  color: #fff;
+  border-bottom-color: #fff;
+}
+
+/* ---------------------------------------------------------------------
+   Fraud configuration
+   --------------------------------------------------------------------- */
+
+.config-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+  margin-bottom: 24px;
+}
+
+@media (min-width: 1100px) {
+  .config-layout {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
+.config-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 16px;
+  margin: 0;
+}
+
+.config-facts__item dt {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+  margin-bottom: 4px;
+}
+
+.config-facts__item dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.config-facts__threshold {
+  font-size: 28px;
+  font-weight: 700;
+  color: var(--color-brand);
+  font-variant-numeric: tabular-nums;
+}
+
+.textarea {
+  resize: vertical;
+  min-height: 72px;
+  font-family: inherit;
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.table th,
+.table td {
+  text-align: left;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--color-border);
+  vertical-align: top;
+}
+
+.table th {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+  background: var(--color-surface-muted);
+}
+
+.table__numeric {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.table th.table__numeric {
+  text-align: right;
+}
+
+.table__reason {
+  overflow-wrap: anywhere;
+  min-width: 200px;
+}
+
+@media (max-width: 640px) {
+  .tabs__inner {
+    padding: 0 16px;
+  }
+}

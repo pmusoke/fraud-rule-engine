@@ -63,7 +63,7 @@ Before executing the performance tests:
 - PostgreSQL must be accessible from the host machine
 - The required Kafka topics must exist
 - The database has to contain the rule configuration specified in Section 4
-- The fraud score threshold must be set to 70
+- The fraud score threshold must be set to 70 (the default configured value; confirm it with `GET /api/v1/fraud-configuration` or in the frontend's Fraud Configuration tab)
 
 ### 3.3 Connection Configuration
 

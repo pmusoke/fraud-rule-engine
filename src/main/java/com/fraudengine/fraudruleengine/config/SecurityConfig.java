@@ -54,6 +54,23 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.PUT, "/api/v1/rules/**")
                         .hasRole("RULE_ADMIN")
 
+                        // RULE_ADMIN and RULE_VIEWER can retrieve fraud configuration
+                        .requestMatchers(HttpMethod.GET,
+                                "/api/v1/fraud-configuration",
+                                "/api/v1/fraud-configuration/versions")
+                        .hasAnyRole("RULE_ADMIN", "RULE_VIEWER")
+
+                        // Only RULE_ADMIN can update fraud configuration
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/fraud-configuration")
+                        .hasRole("RULE_ADMIN")
+
+                        // Deny other requests to fraud configuration endpoints
+                        .requestMatchers(
+                                "/api/v1/fraud-configuration",
+                                "/api/v1/fraud-configuration/**")
+                        .denyAll()
+
+
                         // Only FRAUD_ANALYST can access individual rule results
                         .requestMatchers("/api/v1/transactions/*/evaluation/rule-results")
                         .hasRole("FRAUD_ANALYST")

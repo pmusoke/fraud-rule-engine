@@ -1,6 +1,7 @@
 // Plain-language description of a rule for non-technical reviewers.
 
-import { FRAUD_SCORE_THRESHOLD, enumOptionLabel, getField, operatorLabel } from './fieldSchema';
+import { describeThreshold, type ThresholdState } from '../fraudConfig/fraudConfiguration';
+import { enumOptionLabel, getField, operatorLabel } from './fieldSchema';
 import { parseWeight, type RuleFormState } from './ruleForm';
 import { toUtcInstant, type ConditionNode, type GroupNode } from './ruleTree';
 import { validateAmount, validateWeight } from './validateRule';
@@ -62,9 +63,17 @@ export function describeStatus(state: RuleFormState): string {
     : 'Inactive: the rule will be saved but not applied to transactions until it is activated.';
 }
 
-export function describeScoreContext(state: RuleFormState): string | undefined {
+/** Explains SOFT rule scoring using the threshold loaded from the backend; HARD rules do not depend on it. */
+export function describeScoreContext(state: RuleFormState, threshold: ThresholdState): string | undefined {
   if (state.ruleType !== 'SOFT') {
     return undefined;
   }
-  return `Transactions are flagged when the combined weight of matching soft rules reaches ${FRAUD_SCORE_THRESHOLD}.`;
+  return `Transactions are flagged when the combined weight of matching soft rules reaches ${describeThreshold(threshold)}.`;
+}
+
+export function describeRuleTypeOptions(threshold: ThresholdState): Record<'SOFT' | 'HARD', string> {
+  return {
+    SOFT: `Adds a weight to the fraud score. Transactions are flagged at a combined score of ${describeThreshold(threshold)}.`,
+    HARD: 'Flags the transaction immediately when it matches, regardless of the fraud threshold. Hard rules have no weight.',
+  };
 }

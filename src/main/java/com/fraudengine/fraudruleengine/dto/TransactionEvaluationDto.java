@@ -8,6 +8,7 @@ public class TransactionEvaluationDto {
     private Long transactionEvaluationId;
     private String transactionId;
     private Long fraudScore;
+    private Long fraudThresholdApplied;
     private boolean flagged;
     private DecisionReason decisionReason;
     private LocalDateTime evaluatedAt;
@@ -46,6 +47,14 @@ public class TransactionEvaluationDto {
 
     public void setFraudScore(Long fraudScore) {
         this.fraudScore = fraudScore;
+    }
+
+    public Long getFraudThresholdApplied() {
+        return fraudThresholdApplied;
+    }
+
+    public void setFraudThresholdApplied(Long fraudThresholdApplied) {
+        this.fraudThresholdApplied = fraudThresholdApplied;
     }
 
     public boolean isFlagged() {

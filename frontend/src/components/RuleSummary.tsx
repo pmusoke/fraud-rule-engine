@@ -1,3 +1,4 @@
+import type { ThresholdState } from '../fraudConfig/fraudConfiguration';
 import type { RuleFormState } from '../rule/ruleForm';
 import { describeCondition, describeGroupHeading, describeOutcome, describeScoreContext, describeStatus } from '../rule/ruleSummary';
 import type { GroupNode, RuleNode } from '../rule/ruleTree';
@@ -6,10 +7,11 @@ import type { ValidationResult } from '../rule/validateRule';
 interface RuleSummaryProps {
   readonly form: RuleFormState;
   readonly validation: ValidationResult;
+  readonly threshold: ThresholdState;
 }
 
-export function RuleSummary({ form, validation }: RuleSummaryProps) {
-  const scoreContext = describeScoreContext(form);
+export function RuleSummary({ form, validation, threshold }: RuleSummaryProps) {
+  const scoreContext = describeScoreContext(form, threshold);
 
   return (
     <section className="card card--summary" aria-labelledby="summary-heading">

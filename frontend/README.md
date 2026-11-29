@@ -1,7 +1,8 @@
 # Fraud Rule Admin UI
 
-A lightweight browser interface that lets a rule administrator create fraud rules for the Fraud Rule Engine. It
-replaces building `RuleDto` JSON by hand in Postman. The scope is **rule creation only**.
+A lightweight browser interface that lets a rule administrator create fraud rules and manage the global fraud
+threshold for the Fraud Rule Engine. It replaces building `RuleDto` JSON by hand in Postman. It has two tabs:
+**Create Rule** and **Fraud Configuration**.
 
 - React 19, TypeScript and Vite. Plain CSS with no UI framework.
 - A recursive AND/OR condition builder with unlimited nesting, subject to a practical limit of 10 levels.
@@ -9,8 +10,39 @@ replaces building `RuleDto` JSON by hand in Postman. The scope is **rule creatio
 - A live plain-language rule summary and a live JSON preview with a copy button.
 - Authentication through Keycloak, using the Authorization Code Flow with PKCE (S256) and the public client
   `fraud-rule-admin-ui`.
-- Served by unprivileged nginx. nginx also proxies `POST /api/v1/rules` to the backend, so the browser uses a single
-  origin and no CORS configuration is needed.
+- A Fraud Configuration tab showing the current fraud threshold and its version history, with an update form for
+  `RULE_ADMIN`.
+- Served by unprivileged nginx. nginx also proxies the rule creation and fraud configuration endpoints to the backend,
+  so the browser uses a single origin and no CORS configuration is needed.
+
+## Fraud configuration
+
+The threshold is compared with the combined weight of matching SOFT rules: a transaction is flagged when its score
+reaches the threshold. HARD rules are independent of the threshold.
+
+| Endpoint                                  | Method | Roles                       |
+|-------------------------------------------|--------|-----------------------------|
+| `/api/v1/fraud-configuration`             | GET    | `RULE_ADMIN`, `RULE_VIEWER` |
+| `/api/v1/fraud-configuration`             | PUT    | `RULE_ADMIN`                |
+| `/api/v1/fraud-configuration/versions`    | GET    | `RULE_ADMIN`, `RULE_VIEWER` |
+
+- **Who sees what.** `RULE_ADMIN` sees the configuration, the history and the update form. `RULE_VIEWER` sees the
+  configuration and history only; the update form is not rendered. Users with neither role do not see the tab. These
+  checks only control what is displayed: Spring Security enforces the roles on every request.
+- **Threshold input.** The raw text is validated before it is converted to a number: digits only, from 1 to
+  9007199254740991 (`Number.MAX_SAFE_INTEGER`) inclusive. Decimals (including `70.0`), signs, separators, exponents
+  and larger values are rejected rather than rounded or truncated. The range check uses `BigInt`.
+- **Change reason.** Required, not blank, at most 255 characters (including surrounding whitespace, which the backend
+  strips after its length check).
+- **Optimistic concurrency.** `expectedVersion` is always the `versionNumber` last retrieved from the backend. On HTTP
+  409 the change is not saved and the form is blocked until the administrator loads the latest configuration; nothing
+  is resubmitted automatically, so another administrator's change is never overwritten.
+- **Dynamic threshold.** The Create Rule tab explains SOFT rule scoring with the threshold loaded from the backend and
+  refreshes it after an update. If the configuration cannot be loaded (or the user may not read it), the UI says the
+  threshold is unavailable; it never falls back to a default value.
+- **Errors.** 400 responses show the backend message and per-field `fieldErrors`; Spring Boot's default
+  malformed-request body (no message) shows a generic message. 401, 403, 409, server and network errors each have
+  their own message. Other response bodies are never shown.
 
 ## Running with Docker Compose
 
@@ -69,8 +101,8 @@ Without the mapper, every API call returns HTTP 401.
 
 ## Local development
 
-Node.js 22.12 or later is required. The Vite dev server runs on http://localhost:5173 and proxies `/api/v1/rules` to the
-backend at `http://127.0.0.1:8080`.
+Node.js 22.12 or later is required. The Vite dev server runs on http://localhost:5173 and proxies `/api/v1/rules` and
+`/api/v1/fraud-configuration` to the backend at `http://127.0.0.1:8080`.
 
 ```bash
 cd frontend
@@ -132,12 +164,16 @@ where the backend sources are not in the build context.
   OAuth `state`, nonce and PKCE verifier. It removes that entry once the callback has been processed. A page reload
   starts a new login round trip, which is silent while the Keycloak SSO session is active.
 - **No secrets or credentials.** The frontend contains no client secret, credentials or tokens.
-- **Authorisation stays in the backend.** Spring Security enforces `RULE_ADMIN` for `POST /api/v1/rules`. The role
-  check in the UI only controls what is displayed.
-- **Limited proxy.** nginx exposes only `POST /api/v1/rules`. Other methods and API paths are refused.
+- **Authorisation stays in the backend.** Spring Security enforces `RULE_ADMIN` for `POST /api/v1/rules` and
+  `PUT /api/v1/fraud-configuration`, and `RULE_ADMIN` or `RULE_VIEWER` for reading the configuration. The role checks
+  in the UI only control what is displayed.
+- **Limited proxy.** nginx exposes only `POST /api/v1/rules`, `GET`/`PUT /api/v1/fraud-configuration` and
+  `GET /api/v1/fraud-configuration/versions` (exact paths; `GET` also permits `HEAD`). Other methods are refused with
+  403 and other API paths with 404.
 - **HTTP headers.** Responses send a strict Content-Security-Policy with no inline scripts or styles, `X-Frame-Options:
   DENY`, `nosniff` and `Referrer-Policy: no-referrer`.
-- **Error messages.** The UI shows backend validation messages for HTTP 400 only. Other error bodies are never shown.
+- **Error messages.** The UI shows backend validation messages (and fraud configuration `fieldErrors`) for HTTP 400
+  only. Other error bodies are never shown.
 
 ## Project layout
 
@@ -147,14 +183,17 @@ src/
   config.ts                   public build-time configuration
   auth/keycloak.ts            keycloak-js setup, token refresh, roles
   api/rulesApi.ts             POST /api/v1/rules and error mapping
+  api/fraudConfigurationApi.ts  fraud configuration GET/PUT/history, response validation and error mapping
+  fraudConfig/fraudConfiguration.ts  threshold and reason validation, permissions, conflict state, formatting
   rule/fieldSchema.ts         fields, operators, value types, limits
   rule/enums.generated.ts     enum values generated from the Java enums
   rule/ruleTree.ts            condition tree model, pure tree operations, JSON conversion
   rule/ruleForm.ts            form state, reducer, RuleDto payload
   rule/validateRule.ts        pre-submit validation
   rule/ruleSummary.ts         plain-language summary text
-  components/                 App, RuleDetailsCard, ConditionBuilder, GroupEditor (recursive),
-                              ConditionEditor, ValueInput, RuleSummary, JsonPreview, StatusBanner
+  components/                 App (tabs, configuration loading), CreateRulePage, FraudConfigurationPage,
+                              RuleDetailsCard, ConditionBuilder, GroupEditor (recursive), ConditionEditor,
+                              ValueInput, RuleSummary, JsonPreview, StatusBanner
 nginx/default.conf.template   static hosting, API proxy, security headers
 scripts/sync-enums.mjs        regenerates enums.generated.ts from the Java enums
 ```

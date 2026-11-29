@@ -22,10 +22,41 @@ server {
     resolver 127.0.0.11 valid=10s ipv6=off;
     set $api_upstream ${API_UPSTREAM};
 
-    # Only the rule creation endpoint is exposed through the frontend origin. Authentication and authorisation are
+    # Only the rule creation and fraud configuration endpoints are exposed through the frontend origin. Authentication and authorisation are
     # enforced by the backend (Spring Security + Keycloak JWTs); the Authorization header is forwarded unchanged.
     location = /api/v1/rules {
         limit_except POST {
+            deny all;
+        }
+        proxy_pass $api_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Cookie "";
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 30s;
+    }
+
+    # Fraud configuration: read (GET, RULE_ADMIN/RULE_VIEWER) and update (PUT, RULE_ADMIN). limit_except GET also
+    # permits HEAD. Exact-match locations only, so no other configuration or API path is reachable.
+    location = /api/v1/fraud-configuration {
+        limit_except GET PUT {
+            deny all;
+        }
+        proxy_pass $api_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Cookie "";
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 30s;
+    }
+
+    # Fraud configuration history: read only (GET, RULE_ADMIN/RULE_VIEWER)
+    location = /api/v1/fraud-configuration/versions {
+        limit_except GET {
             deny all;
         }
         proxy_pass $api_upstream;

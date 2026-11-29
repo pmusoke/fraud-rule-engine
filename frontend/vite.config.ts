@@ -1,7 +1,7 @@
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 
-// The dev server proxies the rules API to the locally running backend so that the browser only ever talks to a
+// The dev server proxies the rules and fraud configuration APIs to the locally running backend so that the browser only ever talks to a
 // single origin (no CORS configuration is required on the backend). In Docker, nginx performs the same role.
 export default defineConfig({
   plugins: [react()],
@@ -14,6 +14,10 @@ export default defineConfig({
         target: 'http://127.0.0.1:8080',
         changeOrigin: false,
       },
+      '/api/v1/fraud-configuration': {
+        target: 'http://127.0.0.1:8080',
+        changeOrigin: false,
+      },
     },
   },
   build: {
@@ -21,6 +25,6 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
-    include: ['src/**/*.test.ts'],
+    include: ['src/**/*.test.{ts,tsx}'],
   },
 });

@@ -15,6 +15,7 @@ import com.fraudengine.fraudruleengine.repository.EvaluationRuleResultRepository
 import com.fraudengine.fraudruleengine.repository.RuleRepository;
 import com.fraudengine.fraudruleengine.repository.TransactionEvaluationRepository;
 import com.fraudengine.fraudruleengine.service.impl.TransactionEvaluationServiceImpl;
+import com.fraudengine.fraudruleengine.service.FraudConfigurationService;
 import com.fraudengine.fraudruleengine.snapshots.RuleSnapshot;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -54,11 +55,14 @@ public class TransactionEvaluationServiceImplTest {
     private TransactionEvaluationServiceImpl transactionEvaluationService;
     private Transaction transaction;
     private FraudMetrics fraudMetrics;
+    private FraudConfigurationService fraudConfigurationService;
 
     @BeforeEach
     void setUp() {
         TransactionSynchronizationManager.initSynchronization();
         fraudMetrics = mock(FraudMetrics.class);
+        fraudConfigurationService = mock(FraudConfigurationService.class);
+        when(fraudConfigurationService.getCurrentThreshold()).thenReturn(70L);
 
         transactionEvaluationRepository = mock(TransactionEvaluationRepository.class);
         ruleRepository = mock(RuleRepository.class);
@@ -74,7 +78,8 @@ public class TransactionEvaluationServiceImplTest {
                 evaluationRuleResultRepository,
                 new ObjectMapper(),
                 synchronousExecutor,
-                fraudMetrics
+                fraudMetrics,
+                fraudConfigurationService
         );
 
         when(transactionEvaluationRepository.save(any(TransactionEvaluation.class))).thenAnswer(invocation -> invocation.getArgument(0));
@@ -492,7 +497,7 @@ public class TransactionEvaluationServiceImplTest {
 
         Executor testExecutor = Runnable::run;
 
-        TransactionEvaluationServiceImpl transactionEvaluationServiceImpl = new TransactionEvaluationServiceImpl(transactionEvaluationRepository, ruleRepository, ruleEvaluator, evaluationRuleResultRepository, objectMapper, testExecutor, fraudMetrics);
+        TransactionEvaluationServiceImpl transactionEvaluationServiceImpl = new TransactionEvaluationServiceImpl(transactionEvaluationRepository, ruleRepository, ruleEvaluator, evaluationRuleResultRepository, objectMapper, testExecutor, fraudMetrics, fraudConfigurationService);
 
         Transaction transaction = new Transaction();
         transaction.setAmount(new BigDecimal("30000"));
@@ -568,7 +573,7 @@ public class TransactionEvaluationServiceImplTest {
 
         Executor testExecutor = Runnable::run;
 
-        TransactionEvaluationServiceImpl transactionEvaluationService = new TransactionEvaluationServiceImpl(transactionEvaluationRepository, ruleRepository, ruleEvaluator, evaluationRuleResultRepository, objectMapper, testExecutor, fraudMetrics);
+        TransactionEvaluationServiceImpl transactionEvaluationService = new TransactionEvaluationServiceImpl(transactionEvaluationRepository, ruleRepository, ruleEvaluator, evaluationRuleResultRepository, objectMapper, testExecutor, fraudMetrics, fraudConfigurationService);
 
         Transaction transaction = new Transaction();
         transaction.setAmount(new BigDecimal("30000"));
@@ -603,6 +608,69 @@ public class TransactionEvaluationServiceImplTest {
         verifyNoInteractions(fraudMetrics);
     }
 
+
+    static Stream<Arguments> configurableThresholdScenarios() {
+        return Stream.of(
+                Arguments.of(80, 70L, false, true, DecisionReason.SCORE_THRESHOLD_EXCEEDED),
+                Arguments.of(80, 100L, false, false, DecisionReason.BELOW_THRESHOLD),
+                Arguments.of(100, 100L, false, true, DecisionReason.SCORE_THRESHOLD_EXCEEDED),
+                Arguments.of(99, 100L, false, false, DecisionReason.BELOW_THRESHOLD),
+                Arguments.of(0, 100L, true, true, DecisionReason.HARD_RULE_MATCH),
+                Arguments.of(100, Long.MAX_VALUE, false, false, DecisionReason.BELOW_THRESHOLD)
+        );
+    }
+
+    @ParameterizedTest
+    @MethodSource("configurableThresholdScenarios")
+    void shouldApplyConfiguredThreshold(int score, long threshold, boolean hardMatched,
+                                        boolean flagged, DecisionReason reason) {
+        when(fraudConfigurationService.getCurrentThreshold()).thenReturn(threshold);
+        List<Rule> rules = new ArrayList<>();
+        if (score > 0) {
+            rules.add(rule(701L, "Soft rule", RuleType.SOFT, score, 1, amountAbove(25000)));
+        }
+        if (hardMatched) {
+            rules.add(rule(702L, "Hard rule", RuleType.HARD, null, 1, amountAbove(25000)));
+        }
+        when(ruleRepository.findRulesByActive(true)).thenReturn(rules);
+
+        TransactionEvaluationDto result = transactionEvaluationService.evaluateTransaction(transaction);
+        TransactionEvaluation saved = captureSavedEvaluation();
+
+        assertDecision(result, saved, score, flagged, reason);
+        assertEquals(threshold, result.getFraudThresholdApplied().longValue());
+        assertEquals(threshold, saved.getFraudThresholdApplied().longValue());
+        InOrder order = inOrder(fraudConfigurationService, ruleRepository);
+        order.verify(fraudConfigurationService).getCurrentThreshold();
+        order.verify(ruleRepository).findRulesByActive(true);
+        verifyNoMoreInteractions(fraudConfigurationService);
+    }
+
+    @Test
+    void shouldCaptureThresholdOnceAcrossMultipleRules() {
+        when(fraudConfigurationService.getCurrentThreshold()).thenReturn(70L, 100L);
+        when(ruleRepository.findRulesByActive(true)).thenReturn(List.of(
+                rule(703L, "First", RuleType.SOFT, 40, 1, amountAbove(25000)),
+                rule(704L, "Second", RuleType.SOFT, 40, 1, amountAbove(25000))));
+        TransactionEvaluationDto result = transactionEvaluationService.evaluateTransaction(transaction);
+        TransactionEvaluation saved = captureSavedEvaluation();
+        assertDecision(result, saved, 80L, true, DecisionReason.SCORE_THRESHOLD_EXCEEDED);
+        assertEquals(70L, saved.getFraudThresholdApplied().longValue());
+        assertEquals(70L, result.getFraudThresholdApplied().longValue());
+        verify(fraudConfigurationService, times(1)).getCurrentThreshold();
+    }
+
+    @Test
+    void shouldNotEvaluateWhenThresholdRetrievalFails() {
+        IllegalStateException failure = new IllegalStateException("Configuration unavailable");
+        when(fraudConfigurationService.getCurrentThreshold()).thenThrow(failure);
+        assertSame(failure, assertThrows(IllegalStateException.class,
+                () -> transactionEvaluationService.evaluateTransaction(transaction)));
+        verifyNoInteractions(ruleRepository, evaluationRuleResultRepository, fraudMetrics);
+        verify(transactionEvaluationRepository, never()).save(any(TransactionEvaluation.class));
+        assertEquals(EvaluationStatus.PENDING, transaction.getEvaluationStatus());
+        assertTrue(TransactionSynchronizationManager.getSynchronizations().isEmpty());
+    }
 
     // ---------------------------------------------------------------------
     // Test helpers

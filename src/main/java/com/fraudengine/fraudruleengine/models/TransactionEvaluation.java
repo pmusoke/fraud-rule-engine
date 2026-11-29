@@ -23,6 +23,9 @@ public class TransactionEvaluation {
     @Column(nullable = false)
     private Long fraudScore;
 
+    @Column(name = "fraud_threshold_applied")
+    private Long fraudThresholdApplied;
+
     @Column(nullable = false)
     private boolean flagged;
 
@@ -66,6 +69,14 @@ public class TransactionEvaluation {
 
     public void setFraudScore(Long fraudScore) {
         this.fraudScore = fraudScore;
+    }
+
+    public Long getFraudThresholdApplied() {
+        return fraudThresholdApplied;
+    }
+
+    public void setFraudThresholdApplied(Long fraudThresholdApplied) {
+        this.fraudThresholdApplied = fraudThresholdApplied;
     }
 
     public boolean isFlagged() {

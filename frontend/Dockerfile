@@ -28,7 +28,8 @@ FROM nginxinc/nginx-unprivileged:1.28.2-alpine3.23
 COPY nginx/default.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /app/dist /usr/share/nginx/html
 
-# KEYCLOAK_URL is used in the Content-Security-Policy; API_UPSTREAM is the backend that /api/v1/rules is proxied to
+# KEYCLOAK_URL is used in the Content-Security-Policy; API_UPSTREAM is the backend that the rule creation and fraud
+# configuration endpoints are proxied to
 ENV KEYCLOAK_URL=http://localhost:8081 \
     API_UPSTREAM=http://fraud-engine:8080
 

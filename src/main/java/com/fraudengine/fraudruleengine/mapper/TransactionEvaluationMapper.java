@@ -12,6 +12,7 @@ public class TransactionEvaluationMapper {
         transactionEvaluationDto.setTransactionEvaluationId(transactionEvaluation.getId());
         transactionEvaluationDto.setTransactionId(transactionEvaluation.getTransaction().getTransactionId());
         transactionEvaluationDto.setFraudScore(transactionEvaluation.getFraudScore());
+        transactionEvaluationDto.setFraudThresholdApplied(transactionEvaluation.getFraudThresholdApplied());
         transactionEvaluationDto.setFlagged(transactionEvaluation.isFlagged());
         transactionEvaluationDto.setDecisionReason(transactionEvaluation.getDecisionReason());
         transactionEvaluationDto.setEvaluatedAt(transactionEvaluation.getEvaluatedAt());

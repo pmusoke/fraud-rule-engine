@@ -9,6 +9,7 @@
 - [System Architecture](#system-architecture)
 - [Transaction Processing Flow](#transaction-processing-flow)
 - [Rule Evaluation and Scoring](#rule-evaluation-and-scoring)
+- [Fraud Threshold Configuration](#fraud-threshold-configuration)
 - [Database Design and Rule Versioning](#database-design-and-rule-versioning)
 - [Kafka Integration and Failure Handling](#kafka-integration-and-failure-handling)
 - [Security and Authorisation](#security-and-authorisation)
@@ -26,7 +27,7 @@
 
 The Fraud Rule Engine is an event-driven backend service designed to identify potentially fraudulent financial transactions through configurable, score-based rules.
 
-The application consumes transaction events through Apache Kafka and evaluates them against active fraud detection rules. Transactions are flagged when they satisfy a hard rule or when their accumulated fraud score is equal to or greater than a predefined threshold.
+The application consumes transaction events through Apache Kafka and evaluates them against active fraud detection rules. Transactions are flagged when they satisfy a hard rule or when their accumulated fraud score is equal to or greater than the configured fraud threshold. The threshold is stored in PostgreSQL, initialised to 70, and can be changed at runtime by an authorised administrator without restarting the application.
 
 The service supports dynamic rule configuration, nested logical conditions, concurrent rule evaluation and historical rule versioning, allowing fraud detection rules to be changed without modifying the application source code or redeploying the service.
 
@@ -73,10 +74,20 @@ The Fraud Rule Engine addresses these challenges through configurable rule defin
 
 - Support hard rules that independently qualify a transaction for flagging when matched.
 - Support weighted soft rules with individual weights ranging from 1 to 100 inclusive that contribute towards an accumulated fraud score.
-- Flag transactions when the accumulated fraud score is equal to or greater than the predefined threshold of 70.
+- Flag transactions when the accumulated fraud score is equal to or greater than the configured fraud threshold (initialised to 70).
 - Evaluate multiple active rules concurrently.
 - Use 64-bit cumulative fraud scores to prevent integer overflow when aggregating individual rule weights.
 - Record the reason behind each fraud detection decision.
+
+### Configurable Fraud Threshold
+
+- Store the fraud threshold in PostgreSQL, initialised to 70 on first startup.
+- Change the threshold at runtime through a REST endpoint or the frontend, without restarting the application.
+- Accept whole numbers from 1 to 9007199254740991 inclusive, with strict whole-number JSON validation and JavaScript safe-integer protection.
+- Record every change as a new configuration version with a mandatory change reason and the authenticated user's identity.
+- Protect concurrent updates with optimistic locking and an `expectedVersion` check, returning HTTP 409 JSON responses on conflict.
+- Record the threshold applied to each evaluation so that historical decisions remain explainable after the threshold changes.
+- Restrict updates to `RULE_ADMIN`, with read-only access for `RULE_VIEWER`.
 
 ### Event-Driven Transaction Processing
 
@@ -113,6 +124,8 @@ The Fraud Rule Engine addresses these challenges through configurable rule defin
 - Validate rule configurations before submission.
 - Display validation errors and submission outcomes.
 - Restrict rule submission to authorised users, with access permissions enforced by the backend.
+- Provide a Fraud Configuration tab for viewing the current threshold and its version history, with an update form for `RULE_ADMIN` and read-only access for `RULE_VIEWER`.
+- Explain soft rule scoring in the Create Rule tab using the threshold retrieved from the backend.
 
 ### Monitoring and Observability
 
@@ -201,9 +214,11 @@ flowchart TD
         API -->|"JWT verification"| KC
         API -->|"Rule management"| DB
         API -->|"Evaluation queries"| DB
+        API -->|"Fraud threshold configuration"| DB
         Kafka --> Consumer
         Consumer --> Engine
         Engine -->|"Retrieve active rules"| DB
+        Engine -->|"Read current threshold"| DB
         Engine -->|"Persist evaluation results"| DB
         Consumer -->|"Failed events"| DLT
         Prom -->|"Scrape metrics"| API
@@ -224,10 +239,10 @@ The REST API, Kafka consumer and fraud rule evaluation components operate within
 | Apache Kafka | Provides asynchronous transaction ingestion and decouples upstream transaction producers from the fraud evaluation service. |
 | Kafka Consumer | Receives transaction events and initiates transaction processing. |
 | Fraud Rule Engine | Evaluates transactions against active fraud detection rules, calculates fraud scores and determines whether transactions should be flagged. |
-| REST API | Exposes endpoints for rule management, evaluation retrieval and controlled replay of eligible failed transaction events. |
-| PostgreSQL | Stores fraud detection rules, historical rule versions, transactions, evaluation results and individual rule outcomes. |
+| REST API | Exposes endpoints for rule management, fraud threshold configuration, evaluation retrieval and controlled replay of eligible failed transaction events. |
+| PostgreSQL | Stores fraud detection rules, historical rule versions, the fraud threshold configuration and its version history, transactions, evaluation results and individual rule outcomes. |
 | Keycloak | Provides identity management, authentication and role-based authorisation. |
-| Rule Administration Frontend | Provides a web-based interface for authorised users to construct and submit fraud detection rules. |
+| Rule Administration Frontend | Provides a web-based interface for authorised users to construct and submit fraud detection rules, and to view or change the fraud threshold. |
 | Dead-Letter Topics | Retain failed or invalid transaction events for investigation and controlled recovery where appropriate. |
 | Prometheus | Collects application metrics exposed through Spring Boot Actuator. |
 | Grafana | Visualises application metrics through a provisioned monitoring dashboard. |
@@ -236,6 +251,7 @@ The REST API, Kafka consumer and fraud rule evaluation components operate within
 
 - **Asynchronous processing:** Kafka decouples transaction producers from the fraud evaluation service, allowing transactions to be processed independently of the originating system.
 - **Separation of rules from application code:** Fraud detection rules are stored in PostgreSQL and can be amended without requiring application redeployment.
+- **Runtime-configurable threshold:** The fraud threshold is stored in PostgreSQL and read at the start of every evaluation, so changes apply to subsequent evaluations without restarting the application.
 - **Separation of responsibilities:** Transaction ingestion, rule validation, rule evaluation, persistence and API functionality are separated into dedicated application components.
 - **Concurrent rule evaluation:** Multiple active fraud detection rules can be evaluated concurrently against an individual transaction.
 - **Transactional persistence:** Related transaction evaluation records are persisted within transactional boundaries to maintain consistency.
@@ -261,15 +277,15 @@ Financial transactions are published to Apache Kafka by an external transaction-
 
 4. **Duplicate and conflict detection:** The service checks whether the transaction identifier already exists. Previously completed transactions are protected against duplicate evaluation, while conflicting submissions using the same transaction identifier are rejected.
 
-5. **Rule retrieval:** Active fraud detection rules are obtained from PostgreSQL.
+5. **Rule and threshold retrieval:** The current fraud threshold is read once for the evaluation, and active fraud detection rules are obtained from PostgreSQL.
 
 6. **Concurrent rule evaluation:** Active rules are evaluated concurrently against the transaction. Nested logical conditions are evaluated recursively.
 
 7. **Fraud score calculation:** The weights of matching soft rules are accumulated using a 64-bit fraud score. Matching hard rules are identified independently of the accumulated score.
 
-8. **Fraud decision:** The transaction is flagged if a hard rule matches or if the accumulated fraud score is equal to or greater than the predefined threshold of 70.
+8. **Fraud decision:** The transaction is flagged if a hard rule matches or if the accumulated fraud score is equal to or greater than the configured fraud threshold.
 
-9. **Result persistence:** The transaction evaluation, fraud score, flagging decision, decision reason and individual rule outcomes are stored in PostgreSQL. Rule snapshots and version references preserve the historical evaluation context.
+9. **Result persistence:** The transaction evaluation, fraud score, applied fraud threshold, flagging decision, decision reason and individual rule outcomes are stored in PostgreSQL. Rule snapshots and version references preserve the historical evaluation context.
 
 10. **Processing completion:** Successful transaction processing is recorded, allowing Kafka consumption to continue. Processing outcomes are observable through structured logs and application metrics.
 
@@ -283,11 +299,11 @@ flowchart TD
     D["Validate Transaction"]
     E["Duplicate and Conflict Detection"]
     F{"Processing Required?"}
-    G["Retrieve Active Rules"]
+    G["Read Current Threshold and Active Rules"]
     H["Concurrent Rule Evaluation"]
     I["Aggregate Fraud Score"]
     J{"Hard Rule Matched?"}
-    K{"Fraud Score >= 70?"}
+    K{"Fraud Score >= Configured Threshold?"}
     L["Flag: HARD_RULE_MATCH"]
     M["Flag: SCORE_THRESHOLD_EXCEEDED"]
     N["Not Flagged: BELOW_THRESHOLD"]
@@ -473,6 +489,8 @@ For example:
 | Suspicious Device | SOFT | 20 | No | 0 |
 | **Total Fraud Score** | | | | **70** |
 
+With the default threshold of 70, this transaction is flagged with `SCORE_THRESHOLD_EXCEEDED`. With a configured threshold of 200, the same transaction would not be flagged.
+
 Individual soft rule weights are represented using 32-bit integers and are restricted to a range of 1 to 100 inclusive. Cumulative fraud scores are calculated and persisted using 64-bit integers to prevent 32-bit integer overflow when aggregating matching rule weights.
 
 The maximum individual rule weight is independent of the cumulative fraud score threshold. The accumulated fraud score may therefore exceed 100 when multiple soft rules match a transaction.
@@ -486,12 +504,97 @@ The final fraud decision follows the following order of precedence:
 | Condition | Flagged | Decision Reason |
 |---|---|---|
 | At least one hard rule matches | Yes | `HARD_RULE_MATCH` |
-| No hard rule matches and fraud score is greater than or equal to 70 | Yes | `SCORE_THRESHOLD_EXCEEDED` |
-| No hard rule matches and fraud score is below 70 | No | `BELOW_THRESHOLD` |
+| No hard rule matches and fraud score is greater than or equal to the configured threshold | Yes | `SCORE_THRESHOLD_EXCEEDED` |
+| No hard rule matches and fraud score is below the configured threshold | No | `BELOW_THRESHOLD` |
 
-A matching hard rule takes precedence over the accumulated soft rule score. However, individual rule evaluation outcomes and the accumulated soft rule score are still retained.
+A matching hard rule takes precedence over the accumulated soft rule score and is independent of the fraud threshold. However, individual rule evaluation outcomes and the accumulated soft rule score are still retained.
 
 The fraud decision, score, individual rule outcomes, rule configuration snapshots and rule version references are stored so that subsequent investigation and historical traceability can be supported.
+
+## Fraud Threshold Configuration
+
+The fraud threshold is a single database-backed configuration value rather than a constant in the application code.
+
+### Storage and Initialisation
+
+- The current configuration is stored as a single row in the `fraud_configuration` table.
+- On startup, the application inserts the default threshold of 70 as version 1, recorded as changed by `SYSTEM` with the reason `Initial configuration`, if no configuration exists. The insert is idempotent, so concurrent or repeated startups do not create duplicates.
+- Startup fails if the current configuration has no matching entry in the version history, so that an inconsistent configuration is never used silently.
+
+### Runtime Changes
+
+The threshold is read from the database once at the start of each transaction evaluation and used for the whole of that evaluation. A change made through the API or frontend therefore applies to subsequent evaluations without an application restart or redeployment. Evaluations already in progress complete with the threshold they started with.
+
+### Supported Values and Validation
+
+| Constraint | Rule |
+|---|---|
+| Range | 1 to 9007199254740991 inclusive |
+| Number format | Whole JSON numbers only. Decimals (including `70.0`), exponents, numeric strings and booleans are rejected. |
+| JavaScript safety | The maximum equals JavaScript's `Number.MAX_SAFE_INTEGER`, so every accepted threshold is represented exactly in the browser. The frontend validates the raw input text and checks the range with `BigInt` before converting it to a number. |
+| Change reason | Mandatory, not blank, at most 255 characters. Leading and trailing whitespace is removed before storage. |
+| Expected version | Mandatory positive whole number matching the current configuration version. |
+
+Malformed numbers are rejected during JSON deserialisation by strict deserialisers, and out-of-range values are rejected by Bean Validation. The service repeats the range checks, so direct service calls cannot bypass the maximum.
+
+### Versioning, Audit and Optimistic Locking
+
+- Every successful update increments the configuration version number and creates a row in `fraud_configuration_versions` with the threshold, timestamp, change reason and the authenticated user's JWT subject and `preferred_username`.
+- The configuration and its history entry are written in the same transaction, so a failed history insert rolls back the configuration change.
+- Clients must send the `expectedVersion` they last retrieved. A stale version is rejected with HTTP 409.
+- A JPA `@Version` column protects against concurrent updates that pass the version check at the same time. Optimistic locking failures are translated into the same HTTP 409 configuration conflict response.
+
+### Historical Threshold Preservation
+
+Each evaluation stores the threshold used for its decision in `transaction_evaluations.fraud_threshold_applied`. Changing the threshold never recalculates existing evaluations: historical decisions keep their original score, applied threshold, flagged status and decision reason.
+
+Evaluations created before the configurable threshold was introduced were backfilled with the threshold of 70 that was in force when they were evaluated (see [Fraud Threshold Configuration Verification](#fraud-threshold-configuration-verification)).
+
+### Configuration Schema
+
+```mermaid
+erDiagram
+    fraud_configuration ||--o{ fraud_configuration_versions : "history"
+    fraud_configuration {
+        bigint id PK "always 1"
+        bigint fraud_threshold "greater than 0"
+        integer version_number "greater than 0"
+        bigint lock_version "optimistic locking"
+        timestamptz updated_at
+        varchar updated_by_subject
+        varchar updated_by_username
+    }
+    fraud_configuration_versions {
+        bigint id PK
+        bigint configuration_id FK
+        integer version_number "unique per configuration"
+        bigint fraud_threshold
+        timestamptz changed_at
+        varchar changed_by_subject
+        varchar changed_by_username
+        varchar change_reason
+    }
+    transaction_evaluations {
+        bigint id PK
+        bigint fraud_score
+        bigint fraud_threshold_applied "threshold used for the decision"
+        boolean flagged
+        varchar decision_reason
+    }
+```
+
+`transaction_evaluations` is not linked to the configuration tables by a foreign key. The applied threshold is copied into each evaluation so that it remains accurate however the configuration later changes.
+
+### Frontend
+
+The rule administration frontend has two tabs:
+
+- **Create Rule:** The existing rule creation form. Soft rule explanations use the threshold retrieved from the backend and are refreshed after an update. If the configuration cannot be retrieved, the frontend states that the threshold is unavailable rather than assuming 70. Hard rules are described as independent of the threshold.
+- **Fraud Configuration:** Shows the current threshold, version, last update time and user, and the version history newest first. `RULE_ADMIN` users see an update form with threshold and change reason fields. `RULE_VIEWER` users see the configuration and history without an update form. Users with neither role do not see the tab.
+
+After an HTTP 409 conflict, the frontend does not resubmit the change. The administrator must load the latest configuration before trying again, so another administrator's change is never overwritten.
+
+Further details are provided in the [Frontend Documentation](frontend/README.md).
 
 ## Database Design and Rule Versioning
 
@@ -506,9 +609,11 @@ The database design separates rule configuration from transaction processing and
 | `rules` | Stores current fraud detection rule definitions, metadata, activation status and condition structures. |
 | `rule_versions` | Maintains historical rule configurations and associated audit information. |
 | `transactions` | Stores financial transactions and their evaluation status. |
-| `transaction_evaluations` | Stores accumulated fraud scores, flagging decisions and decision reasons. |
+| `transaction_evaluations` | Stores accumulated fraud scores, the fraud threshold applied, flagging decisions and decision reasons. |
 | `evaluation_rule_results` | Stores individual rule evaluation outcomes, applied weights, rule snapshots and version references. |
 | `dlt_replay_requests` | Stores records associated with controlled dead-letter event replay requests. |
+| `fraud_configuration` | Stores the current fraud threshold, its version number, optimistic locking version and last update audit information. |
+| `fraud_configuration_versions` | Stores every fraud threshold version with its change reason and the identity of the user responsible. |
 
 ### Primary Keys and Business Identifiers
 
@@ -594,6 +699,10 @@ Flyway was used during earlier database migration and recovery exercises. Follow
 The standard application configuration currently uses Hibernate's `ddl-auto=update` setting, with Flyway disabled during normal application startup.
 
 A separate migration-test profile is retained for historical migration exercises.
+
+The fraud threshold configuration tables (`fraud_configuration`, `fraud_configuration_versions`) and the `transaction_evaluations.fraud_threshold_applied` column were created through Hibernate schema updates, as intended for ongoing development. No Flyway migration was added for them. The historical `migration-test` profile runs Flyway with `ddl-auto=none`, so it does not create these objects. Because the application initialises the fraud configuration during startup, the `migration-test` profile is expected to fail at startup against a schema built only from the historical migrations. This profile is not used for normal operation.
+
+When the configurable threshold was introduced in the demonstration database, the existing database was backed up first, and historical evaluations were backfilled with the threshold of 70 that applied at the time they were evaluated. Historical decisions were not recalculated.
 
 The historical Flyway migrations do not independently reconstruct the latest application schema. They are retained as historical migration artefacts rather than as a complete migration path for the current application.
 
@@ -726,9 +835,9 @@ The application defines the following roles:
 
 | Role | Intended Responsibility |
 |---|---|
-| `RULE_ADMIN` | Administration and configuration of fraud detection rules, and initiation of controlled replay of eligible dead-letter transactions. |
+| `RULE_ADMIN` | Administration and configuration of fraud detection rules and the fraud threshold, and initiation of controlled replay of eligible dead-letter transactions. |
 | `FRAUD_ANALYST` | Investigation and analysis of fraud detection results. |
-| `RULE_VIEWER` | Read-only access to permitted rule information. |
+| `RULE_VIEWER` | Read-only access to permitted rule information and the fraud threshold configuration. |
 | `EVALUATION_VIEWER` | Read-only access to overall transaction evaluation results without access to detailed rule evaluation outcomes. |
 
 The `EVALUATION_VIEWER` role is assigned to the banking system service account to support machine-to-machine retrieval of transaction evaluation summaries.
@@ -995,6 +1104,7 @@ SELECT
     t.amount,
     t.currency,
     te.fraud_score,
+    te.fraud_threshold_applied,
     te.flagged,
     te.decision_reason
 FROM transactions t
@@ -1005,11 +1115,11 @@ WHERE t.transaction_id = 'TXN-DEMO-001';
 
 For a fresh installation containing only the demonstration hard rule, the expected result is:
 
-| Transaction ID | Amount | Currency | Fraud Score | Flagged | Decision Reason |
-|---|---:|---|---:|---|---|
-| TXN-DEMO-001 | 30000.0000 | ZAR | 0 | true | HARD_RULE_MATCH |
+| Transaction ID | Amount | Currency | Fraud Score | Fraud Threshold Applied | Flagged | Decision Reason |
+|---|---:|---|---:|---:|---|---|
+| TXN-DEMO-001 | 30000.0000 | ZAR | 0 | 70 | true | HARD_RULE_MATCH |
 
-The fraud score is zero because hard rules do not contribute weighted points. The transaction is nevertheless flagged because the hard rule matched.
+The fraud score is zero because hard rules do not contribute weighted points. The transaction is nevertheless flagged because the hard rule matched, independently of the fraud threshold. The applied threshold of 70 is the default configuration created on first startup.
 
 Additional matching soft rules, if configured, may contribute towards the accumulated fraud score.
 
@@ -1120,6 +1230,113 @@ Swagger documentation is publicly accessible within the local environment. Prote
 
 Rule creation and modification requests are subject to backend validation. Changes to existing rules are recorded through the rule versioning mechanism.
 
+### Fraud Configuration Endpoints
+
+| Method | Endpoint | Description | Required Role |
+|---|---|---|---|
+| GET | `/api/v1/fraud-configuration` | Retrieve the current fraud threshold configuration | `RULE_ADMIN` or `RULE_VIEWER` |
+| PUT | `/api/v1/fraud-configuration` | Update the fraud threshold | `RULE_ADMIN` |
+| GET | `/api/v1/fraud-configuration/versions` | Retrieve the configuration history, newest first | `RULE_ADMIN` or `RULE_VIEWER` |
+
+Other HTTP methods on these paths are denied.
+
+Example request to retrieve the current configuration:
+
+```http
+GET /api/v1/fraud-configuration
+Authorization: Bearer <access_token>
+```
+
+Example response (`200 OK`):
+
+```json
+{
+  "fraudThreshold": 70,
+  "versionNumber": 1,
+  "updatedAt": "2026-11-29T10:15:30.123456Z",
+  "updatedBySubject": "SYSTEM",
+  "updatedByUsername": "SYSTEM"
+}
+```
+
+Example update request. `expectedVersion` must be the `versionNumber` most recently retrieved:
+
+```http
+PUT /api/v1/fraud-configuration
+Authorization: Bearer <access_token>
+Content-Type: application/json
+
+{
+  "fraudThreshold": 200,
+  "expectedVersion": 1,
+  "changeReason": "Adjust fraud risk appetite"
+}
+```
+
+Example response (`200 OK`):
+
+```json
+{
+  "fraudThreshold": 200,
+  "versionNumber": 2,
+  "updatedAt": "2026-11-29T11:02:14.482913Z",
+  "updatedBySubject": "<keycloak-user-id>",
+  "updatedByUsername": "fraud-admin"
+}
+```
+
+Example history response (`200 OK`):
+
+```json
+[
+  {
+    "versionNumber": 2,
+    "fraudThreshold": 200,
+    "changedAt": "2026-11-29T11:02:14.482913Z",
+    "changedBySubject": "<keycloak-user-id>",
+    "changedByUsername": "fraud-admin",
+    "changeReason": "Adjust fraud risk appetite"
+  },
+  {
+    "versionNumber": 1,
+    "fraudThreshold": 70,
+    "changedAt": "2026-11-29T10:15:30.123456Z",
+    "changedBySubject": "SYSTEM",
+    "changedByUsername": "SYSTEM",
+    "changeReason": "Initial configuration"
+  }
+]
+```
+
+Timestamps and subject identifiers in these examples are illustrative.
+
+Validation failures return `400 Bad Request` with the invalid fields:
+
+```json
+{
+  "status": 400,
+  "error": "Bad Request",
+  "message": "Fraud configuration validation failed",
+  "fieldErrors": {
+    "fraudThreshold": "Fraud threshold must not exceed 9007199254740991"
+  }
+}
+```
+
+Malformed values such as `70.0`, `"70"`, `true` or numbers outside the 64-bit range are rejected with `400 Bad Request` before validation. Internal exception details are not included in the response.
+
+A stale `expectedVersion` or a concurrent update returns `409 Conflict` as JSON:
+
+```json
+{
+  "status": 409,
+  "error": "Conflict",
+  "message": "Fraud configuration version conflict. Expected version: 1, current version: 2"
+}
+```
+
+On a conflict, the client should retrieve the latest configuration and submit its change again with the new version. The change is not applied automatically.
+
 ### Transaction Evaluation Endpoints
 
 | Method | Endpoint | Description | Required Role |
@@ -1127,7 +1344,7 @@ Rule creation and modification requests are subject to backend validation. Chang
 | GET | `/api/v1/transactions/{transactionId}/evaluation` | Retrieve the overall transaction evaluation | `EVALUATION_VIEWER` or `FRAUD_ANALYST` |
 | GET | `/api/v1/transactions/{transactionId}/evaluation/rule-results` | Retrieve individual rule evaluation outcomes | `FRAUD_ANALYST` |
 
-The overall evaluation endpoint provides the transaction's cumulative fraud score, flagged status, decision reason and evaluation timestamp.
+The overall evaluation endpoint provides the transaction's cumulative fraud score, the fraud threshold applied (`fraudThresholdApplied`), flagged status, decision reason and evaluation timestamp.
 
 The detailed rule results endpoint provides additional information about individual rule matches, applied weights, rule versions and historical rule snapshots.
 
@@ -1169,6 +1386,9 @@ For additional information, refer to the [Kafka Resilience Testing Guide](docs/k
 | Retrieve rules | Yes | Yes | No | No |
 | Update rules | Yes | No | No | No |
 | Retrieve rule versions | Yes | Yes | No | No |
+| Retrieve fraud configuration | Yes | Yes | No | No |
+| Update fraud threshold | Yes | No | No | No |
+| Retrieve fraud configuration history | Yes | Yes | No | No |
 | Retrieve evaluation summaries | No | No | Yes | Yes |
 | Retrieve detailed rule results | No | No | Yes | No |
 | Initiate DLT replay | Yes | No | No | No |
@@ -1250,7 +1470,7 @@ The management port is not published to the host by the local Docker Compose con
 | 401 Unauthorized | Missing or invalid authentication |
 | 403 Forbidden | Authenticated identity lacks the required permissions |
 | 404 Not Found | Requested resource or endpoint does not exist |
-| 409 Conflict | Request conflicts with existing application state |
+| 409 Conflict | Request conflicts with existing application state, such as a stale rule or fraud configuration version |
 | 500 Internal Server Error | Unexpected application failure |
 
 Internal stack traces and sensitive diagnostic messages are excluded from standard error responses.
@@ -1269,15 +1489,15 @@ The latest successful automated test executions produced the following results:
 
 | Test Suite | Tests Executed | Passed | Failed |
 |---|---:|---:|---:|
-| Backend | 410 | 410 | 0 |
-| Frontend | 91 | 91 | 0 |
-| **Total** | **501** | **501** | **0** |
+| Backend | 541 | 541 | 0 |
+| Frontend | 189 | 189 | 0 |
+| **Total** | **730** | **730** | **0** |
 
-The frontend test results above include the five Java source consistency tests executed in a development environment containing both the frontend and backend source code. During the frontend Docker image build, 86 tests pass and these five source consistency tests are skipped because the backend Java sources are outside the frontend build context.
+The backend results were produced by `./mvnw clean verify` against the isolated `frauddb_test` database. The frontend test results above include the five Java source consistency tests executed in a development environment containing both the frontend and backend source code. During the frontend Docker image build, 184 tests pass and these five source consistency tests are skipped because the backend Java sources are outside the frontend build context.
 
 ### Backend Testing Scope
 
-The backend test suite contains 29 test classes covering the following areas:
+The backend test suite contains 34 test classes covering the following areas:
 
 | Testing Area | Coverage |
 |---|---|
@@ -1285,6 +1505,7 @@ The backend test suite contains 29 test classes covering the following areas:
 | Rule validation | Invalid fields, incompatible values, invalid rule definitions and validation exceptions. |
 | Rule data structures | JSON deserialisation, object equality and deep copying of rule structures. |
 | Fraud scoring | Hard and soft rule evaluation, cumulative scoring, threshold decisions and integer overflow prevention. |
+| Fraud threshold configuration | Initialisation, strict numeric deserialisation and validation boundaries, versioning and audit, optimistic locking and conflict responses, concurrent updates, rollback, applied threshold persistence and endpoint security. |
 | Transaction processing | Transaction persistence, evaluation outcomes, duplicate handling and transaction replay. |
 | Database integration | PostgreSQL persistence, rule dirty checking, evaluation retrieval and replay claim management. |
 | Kafka configuration | Consumer configuration and dead-letter listener behaviour. |
@@ -1414,6 +1635,11 @@ The rule administration frontend includes automated tests covering:
 - Rule input validation.
 - Hard and soft rule configuration.
 - JSON payload generation.
+- Fraud threshold validation and numeric boundaries, including unsafe integers.
+- Mandatory change reasons.
+- Fraud configuration API requests, responses and error handling, including conflicts.
+- Administrator and viewer permissions.
+- Dynamic threshold display and configuration history.
 - Supporting frontend application logic.
 
 Frontend testing is supplemented by TypeScript type checking, production build verification and manual integration testing against the backend and Keycloak.
@@ -1465,6 +1691,28 @@ These verification activities include:
 
 Detailed Kafka failure and recovery scenarios are documented in the [Kafka Resilience Testing Guide](docs/kafka-resilience-testing.md).
 
+### Fraud Threshold Configuration Verification
+
+The configurable fraud threshold was verified manually end to end in the local Docker Compose environment:
+
+| Step | Result |
+|---|---|
+| 1 | The existing database was backed up before the schema change. |
+| 2 | Hibernate created the configuration tables and the `fraud_threshold_applied` column. |
+| 3 | 1,165 historical evaluations were backfilled with the threshold of 70. Reconciliation confirmed unchanged evaluation counts, flagged and unflagged counts and aggregate fraud scores. |
+| 4 | The frontend rejected a zero threshold, fractional thresholds, unsafe integers and missing change reasons. |
+| 5 | An administrator changed the threshold from 70 to 200. |
+| 6 | `TXN-THRESHOLD-TEST-001` produced a score of 150 with an applied threshold of 200: not flagged, `BELOW_THRESHOLD`. |
+| 7 | A viewer accessed the configuration and history without an update form. |
+| 8 | The Create Rule tab displayed the updated threshold. |
+| 9 | The administrator restored the threshold of 70, creating configuration version 3. |
+| 10 | `TXN-THRESHOLD-TEST-002` produced a score of 150 with an applied threshold of 70: flagged, `SCORE_THRESHOLD_EXCEEDED`. |
+| 11 | `TXN-THRESHOLD-TEST-001` retained its applied threshold of 200 and its original decision. |
+
+The rebuilt frontend and Nginx images were also tested manually.
+
+The configurable fraud threshold has not been verified in the Kubernetes development environment.
+
 The automated test results and end-to-end verification activities provide complementary evidence of application correctness, security and resilience.
 
 ## Performance Testing
@@ -1506,7 +1754,7 @@ The testing configuration consisted of:
 - Three transaction topic partitions assigned to a single consumer.
 - PostgreSQL 17.
 - Four active score-based fraud detection rules.
-- A fraud score threshold of 70.
+- A fraud score threshold of 70 (the tests predate the configurable threshold; 70 is the default configured value).
 - Five deterministic synthetic transaction scenarios.
 - Transaction batches of 10, 100 and 1,000 transactions.
 
@@ -1761,7 +2009,7 @@ PostgreSQL remains the authoritative source for persisted transaction evaluation
 
 Application logging supports operational troubleshooting and investigation of transaction processing outcomes.
 
-Logging covers application startup, transaction processing, processing failures and controlled dead-letter replay operations.
+Logging covers application startup, transaction processing, processing failures, fraud threshold configuration changes and conflicts, and controlled dead-letter replay operations. Completed evaluations log the fraud threshold applied.
 
 Transaction identifiers support correlation of related processing events.
 
@@ -2091,6 +2339,8 @@ The environment includes the Fraud Rule Engine, PostgreSQL, Kafka, Keycloak, Has
 
 The rule administration frontend, Prometheus and Grafana remain available through the local Docker Compose environment and are not deployed as part of the Kubernetes demonstration.
 
+The configurable fraud threshold has been verified in the local Docker Compose environment only. Its deployment in the Kubernetes development environment has not been verified.
+
 ### Deployment Instructions
 
 The complete Kubernetes deployment procedure is documented in the dedicated [Kubernetes Development Environment Guide](kubernetes/README.md).
@@ -2116,7 +2366,7 @@ AI-assisted development tools, specifically OpenAI's ChatGPT and Anthropic's Cla
 
 ### AI-Generated Implementations
 
-The entire rule administration frontend was generated by Claude, based on requirements, functional specifications and constraints defined by the project author. The generated frontend was subsequently reviewed, integrated with the backend and subjected to automated and manual testing.
+The entire rule administration frontend was generated by Claude, based on requirements, functional specifications and constraints defined by the project author. This includes the Fraud Configuration tab and the dynamic threshold display in the Create Rule tab. The generated frontend was subsequently reviewed, integrated with the backend and subjected to automated and manual testing.
 
 Other AI-generated implementations include:
 
@@ -2125,6 +2375,10 @@ Other AI-generated implementations include:
 | Country and Currency enum creations | Claude |
 | Python performance testing scripts | ChatGPT |
 | Python results reconciliation scripts | ChatGPT |
+| Fraud Configuration frontend tab, frontend configuration API client, validation and tests, and the related nginx proxy configuration | Claude |
+| Fraud configuration backend test suites (request deserialisation and validation, REST API and security integration, service and exception handler tests) | Claude |
+| OpenAPI documentation of the fraud configuration endpoints and the JSON HTTP 409 configuration conflict response | Claude |
+| 64-bit cumulative fraud score overflow correction, implemented to the project author's specification | Claude |
 
 ### AI-Assisted Development
 
@@ -2142,6 +2396,25 @@ ChatGPT provided substantial development and implementation assistance in the fo
 - Technical research and architectural design.
 - Implementation, debugging and code review.
 - Technical documentation.
+
+For the configurable fraud threshold feature, ChatGPT provided assistance with:
+
+- Backend architecture.
+- JPA entities, repositories and DTOs.
+- The fraud configuration service implementation.
+- Startup initialisation of the default configuration.
+- Integration of the configured threshold into transaction evaluation.
+- Strict JSON deserialisers for whole-number values.
+- Exception handling.
+- The testing strategy.
+- The historical database backfill of applied thresholds.
+
+Claude, used through Claude Code, provided development assistance in the following areas:
+
+- Extension of the rule evaluation, rule validation, transaction evaluation and transaction service unit tests.
+- Investigation of the Hibernate JSONB dirty-checking defect that caused unexpected rule version increments and optimistic locking failures.
+- Review of the configurable fraud threshold implementation and identification of defects in its OpenAPI documentation and concurrency test.
+- Documentation of the configurable fraud threshold feature.
 
 ### Review and Verification
 

@@ -13,6 +13,8 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import com.fraudengine.fraudruleengine.dto.UpdateFraudConfigurationDto;
+
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
@@ -60,6 +62,20 @@ public class GlobalExceptionHandler {
                 .body(body);
     }
 
+    @ExceptionHandler(FraudConfigurationVersionConflictException.class)
+    public ResponseEntity<Map<String, Object>> handleFraudConfigurationVersionConflict(
+            FraudConfigurationVersionConflictException exception) {
+
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("status", HttpStatus.CONFLICT.value());
+        body.put("error", HttpStatus.CONFLICT.getReasonPhrase());
+        body.put("message", exception.getMessage());
+
+        return ResponseEntity
+                .status(HttpStatus.CONFLICT)
+                .body(body);
+    }
+
     // Removes control characters and bounds the length of a validation message before it is returned to a client
     static String toClientSafeMessage(String message) {
 
@@ -81,21 +97,72 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ResponseEntity<String> handleValidationException(
+    public ResponseEntity<?> handleValidationException(
             MethodArgumentNotValidException exception) {
+
+        if (exception.getBindingResult().getTarget()
+                instanceof UpdateFraudConfigurationDto) {
+
+            Map<String, String> fieldErrors = new LinkedHashMap<>();
+
+            exception.getBindingResult().getFieldErrors()
+                    .forEach(fieldError -> {
+
+                        fieldErrors.putIfAbsent(
+                                fieldError.getField(),
+                                fieldError.getDefaultMessage()
+                        );
+
+                        log.atWarn()
+                                .addKeyValue("event", "FRAUD_CONFIGURATION_VALIDATION_FAILED")
+                                .addKeyValue("field", fieldError.getField())
+                                .addKeyValue("reason", fieldError.getDefaultMessage())
+                                .log("Fraud configuration validation failed");
+                    });
+
+            Map<String, Object> body = new LinkedHashMap<>();
+
+            body.put("status", HttpStatus.BAD_REQUEST.value());
+            body.put("error", HttpStatus.BAD_REQUEST.getReasonPhrase());
+            body.put("message", "Fraud configuration validation failed");
+            body.put("fieldErrors", fieldErrors);
+
+            return ResponseEntity
+                    .status(HttpStatus.BAD_REQUEST)
+                    .body(body);
+        }
 
         exception.getBindingResult().getFieldErrors().forEach(fieldError -> {
 
             log.atWarn()
-                    .addKeyValue("event", "TRANSACTION_VALIDATION_FAILED")
+                    .addKeyValue("event", "REQUEST_VALIDATION_FAILED")
                     .addKeyValue("field", fieldError.getField())
                     .addKeyValue("reason", fieldError.getDefaultMessage())
                     .log("Request validation failed");
-
         });
 
         return ResponseEntity
                 .status(HttpStatus.BAD_REQUEST)
                 .body("Request validation failed");
+    }
+
+    @ExceptionHandler(FraudConfigurationValidationException.class)
+    public ResponseEntity<Map<String, Object>>
+    handleFraudConfigurationValidationException(
+            FraudConfigurationValidationException exception) {
+
+        log.atWarn()
+                .addKeyValue("event", "FRAUD_CONFIGURATION_VALIDATION_FAILED")
+                .log("Fraud configuration validation failed");
+
+        Map<String, Object> body = new LinkedHashMap<>();
+
+        body.put("status", HttpStatus.BAD_REQUEST.value());
+        body.put("error", HttpStatus.BAD_REQUEST.getReasonPhrase());
+        body.put("message", exception.getMessage());
+
+        return ResponseEntity
+                .status(HttpStatus.BAD_REQUEST)
+                .body(body);
     }
 }

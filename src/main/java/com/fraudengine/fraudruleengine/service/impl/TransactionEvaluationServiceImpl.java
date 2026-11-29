@@ -19,6 +19,7 @@ import com.fraudengine.fraudruleengine.repository.TransactionEvaluationRepositor
 import com.fraudengine.fraudruleengine.ruleengine.RuleEvaluator;
 import com.fraudengine.fraudruleengine.ruleengine.RuleNode;
 import com.fraudengine.fraudruleengine.service.TransactionEvaluationService;
+import com.fraudengine.fraudruleengine.service.FraudConfigurationService;
 import com.fraudengine.fraudruleengine.snapshots.RuleSnapshot;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -51,8 +52,9 @@ public class TransactionEvaluationServiceImpl implements TransactionEvaluationSe
     private final ObjectMapper objectMapper;
     private final Executor ruleEvaluationExecutor;
     private final FraudMetrics fraudMetrics;
+    private final FraudConfigurationService fraudConfigurationService;
 
-    public TransactionEvaluationServiceImpl(TransactionEvaluationRepository transactionEvaluationRepository, RuleRepository ruleRepository, RuleEvaluator ruleEvaluator, EvaluationRuleResultRepository evaluationRuleResultRepository, ObjectMapper objectMapper,@Qualifier("ruleEvaluationExecutor") Executor ruleEvaluationExecutor, FraudMetrics fraudMetrics) {
+    public TransactionEvaluationServiceImpl(TransactionEvaluationRepository transactionEvaluationRepository, RuleRepository ruleRepository, RuleEvaluator ruleEvaluator, EvaluationRuleResultRepository evaluationRuleResultRepository, ObjectMapper objectMapper,@Qualifier("ruleEvaluationExecutor") Executor ruleEvaluationExecutor, FraudMetrics fraudMetrics, FraudConfigurationService fraudConfigurationService) {
         this.transactionEvaluationRepository = transactionEvaluationRepository;
         this.ruleRepository = ruleRepository;
         this.ruleEvaluator = ruleEvaluator;
@@ -60,6 +62,7 @@ public class TransactionEvaluationServiceImpl implements TransactionEvaluationSe
         this.objectMapper = objectMapper;
         this.ruleEvaluationExecutor = ruleEvaluationExecutor;
         this.fraudMetrics = fraudMetrics;
+        this.fraudConfigurationService = fraudConfigurationService;
 
 
     }
@@ -70,6 +73,9 @@ public class TransactionEvaluationServiceImpl implements TransactionEvaluationSe
 
         // measurement of evaluation
         long startTimeNanos = System.nanoTime();
+
+        // Capture the threshold once for the entire evaluation.
+        final long fraudThreshold = fraudConfigurationService.getCurrentThreshold();
 
         // fetch the list of active rules
         List<Rule> activeRules = ruleRepository.findRulesByActive(true);
@@ -181,7 +187,7 @@ public class TransactionEvaluationServiceImpl implements TransactionEvaluationSe
         if (hardRuleMatched) {
             transactionEvaluation.setFlagged(true);
             transactionEvaluation.setDecisionReason(DecisionReason.HARD_RULE_MATCH);
-        } else if (fraudScore >= 70) {
+        } else if (fraudScore >= fraudThreshold) {
             transactionEvaluation.setFlagged(true);
             transactionEvaluation.setDecisionReason(DecisionReason.SCORE_THRESHOLD_EXCEEDED);
         } else {
@@ -191,6 +197,7 @@ public class TransactionEvaluationServiceImpl implements TransactionEvaluationSe
 
         // set fraudScore, flagged, decisionReason and evaluatedAt
         transactionEvaluation.setFraudScore(fraudScore);
+        transactionEvaluation.setFraudThresholdApplied(fraudThreshold);
 
         // set local date time for the evaluation
         transactionEvaluation.setEvaluatedAt(LocalDateTime.now());
@@ -231,6 +238,7 @@ public class TransactionEvaluationServiceImpl implements TransactionEvaluationSe
                 .addKeyValue("event", "TRANSACTION_EVALUATION_COMPLETED")
                 .addKeyValue("transactionId", transaction.getTransactionId())
                 .addKeyValue("fraudScore", savedTransactionEvaluation.getFraudScore())
+                .addKeyValue("fraudThresholdApplied", savedTransactionEvaluation.getFraudThresholdApplied())
                 .addKeyValue("flagged", savedTransactionEvaluation.isFlagged())
                 .addKeyValue("decisionReason", savedTransactionEvaluation.getDecisionReason().name())
                 .addKeyValue("rulesEvaluated", activeRules.size())

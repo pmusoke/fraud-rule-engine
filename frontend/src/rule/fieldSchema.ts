@@ -77,8 +77,8 @@ export const RULE_NAME_MAX_LENGTH = 255;
 export const MIN_SOFT_RULE_WEIGHT = 1;
 export const MAX_SOFT_RULE_WEIGHT = 100;
 
-// TransactionEvaluationServiceImpl flags a transaction when the summed SOFT weights reach this score.
-export const FRAUD_SCORE_THRESHOLD = 70;
+// The fraud score threshold is configurable at runtime (GET /api/v1/fraud-configuration); it is loaded from the
+// backend rather than defined here. See fraudConfig/fraudConfiguration.ts.
 
 // Jackson 3 limits JSON nesting to 500 levels by default (StreamReadConstraints.DEFAULT_MAX_DEPTH), and every group
 // adds two levels (object + children array). The UI applies a much lower practical limit to keep rules readable.

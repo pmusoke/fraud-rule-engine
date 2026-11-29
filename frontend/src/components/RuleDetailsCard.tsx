@@ -1,6 +1,8 @@
 import type { Dispatch } from 'react';
-import { FRAUD_SCORE_THRESHOLD, MAX_SOFT_RULE_WEIGHT, MIN_SOFT_RULE_WEIGHT, RULE_NAME_MAX_LENGTH } from '../rule/fieldSchema';
+import type { ThresholdState } from '../fraudConfig/fraudConfiguration';
+import { MAX_SOFT_RULE_WEIGHT, MIN_SOFT_RULE_WEIGHT, RULE_NAME_MAX_LENGTH } from '../rule/fieldSchema';
 import type { RuleFormAction, RuleFormState, RuleType } from '../rule/ruleForm';
+import { describeRuleTypeOptions } from '../rule/ruleSummary';
 
 interface RuleDetailsCardProps {
   readonly form: RuleFormState;
@@ -9,22 +11,16 @@ interface RuleDetailsCardProps {
   readonly weightError: string | undefined;
   readonly showAllErrors: boolean;
   readonly disabled: boolean;
+  readonly threshold: ThresholdState;
 }
 
-const RULE_TYPE_OPTIONS: readonly { value: RuleType; title: string; description: string }[] = [
-  {
-    value: 'SOFT',
-    title: 'Soft rule',
-    description: `Adds a weight to the fraud score. Transactions are flagged at a combined score of ${FRAUD_SCORE_THRESHOLD}.`,
-  },
-  {
-    value: 'HARD',
-    title: 'Hard rule',
-    description: 'Flags the transaction immediately when it matches. Hard rules have no weight.',
-  },
+const RULE_TYPE_TITLES: readonly { value: RuleType; title: string }[] = [
+  { value: 'SOFT', title: 'Soft rule' },
+  { value: 'HARD', title: 'Hard rule' },
 ];
 
-export function RuleDetailsCard({ form, dispatch, nameError, weightError, showAllErrors, disabled }: RuleDetailsCardProps) {
+export function RuleDetailsCard({ form, dispatch, nameError, weightError, showAllErrors, disabled, threshold }: RuleDetailsCardProps) {
+  const descriptions = describeRuleTypeOptions(threshold);
   const visibleNameError = showAllErrors || form.name !== '' ? nameError : undefined;
   const visibleWeightError = showAllErrors || form.weight !== '' ? weightError : undefined;
 
@@ -63,7 +59,7 @@ export function RuleDetailsCard({ form, dispatch, nameError, weightError, showAl
         <fieldset className="form-field" disabled={disabled}>
           <legend className="form-field__label">Rule type</legend>
           <div className="choice-cards">
-            {RULE_TYPE_OPTIONS.map((option) => (
+            {RULE_TYPE_TITLES.map((option) => (
               <label
                 key={option.value}
                 className={`choice-card ${form.ruleType === option.value ? 'choice-card--selected' : ''}`}
@@ -76,7 +72,7 @@ export function RuleDetailsCard({ form, dispatch, nameError, weightError, showAl
                   onChange={() => dispatch({ type: 'setRuleType', ruleType: option.value })}
                 />
                 <span className="choice-card__title">{option.title}</span>
-                <span className="choice-card__description">{option.description}</span>
+                <span className="choice-card__description">{descriptions[option.value]}</span>
               </label>
             ))}
           </div>

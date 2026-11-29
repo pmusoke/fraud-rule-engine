@@ -47,6 +47,7 @@ public class TransactionEvaluationQueryServiceImplTest {
         // Simulate a persisted entity without changing its database-generated ID field.
         evaluation = spy(new TransactionEvaluation(transaction, 70L, true,
                 DecisionReason.SCORE_THRESHOLD_EXCEEDED, EVALUATED_AT));
+        evaluation.setFraudThresholdApplied(70L);
         doReturn(EVALUATION_ID).when(evaluation).getId();
     }
 
@@ -63,6 +64,7 @@ public class TransactionEvaluationQueryServiceImplTest {
         assertEquals(EVALUATION_ID, result.getTransactionEvaluationId());
         assertEquals(TRANSACTION_ID, result.getTransactionId());
         assertEquals(70L, result.getFraudScore());
+        assertEquals(70L, result.getFraudThresholdApplied().longValue());
         assertTrue(result.isFlagged());
         assertEquals(DecisionReason.SCORE_THRESHOLD_EXCEEDED, result.getDecisionReason());
         assertEquals(EVALUATED_AT, result.getEvaluatedAt());
@@ -88,12 +90,43 @@ public class TransactionEvaluationQueryServiceImplTest {
         assertEquals(EVALUATION_ID, result.getTransactionEvaluationId());
         assertEquals(TRANSACTION_ID, result.getTransactionId());
         assertEquals(0L, result.getFraudScore());
+        assertEquals(70L, result.getFraudThresholdApplied().longValue());
         assertFalse(result.isFlagged());
         assertEquals(DecisionReason.BELOW_THRESHOLD, result.getDecisionReason());
         assertEquals(EVALUATED_AT, result.getEvaluatedAt());
         verify(transactionEvaluationRepository).findTransactionEvaluationByTransaction_TransactionId(TRANSACTION_ID);
         verifyNoMoreInteractions(transactionEvaluationRepository);
         verifyNoInteractions(evaluationRuleResultRepository);
+    }
+
+    @Test
+    void shouldReturnStoredNonDefaultThreshold() {
+        evaluation.setFraudThresholdApplied(100L);
+        evaluation.setFraudScore(80L);
+        evaluation.setFlagged(false);
+        evaluation.setDecisionReason(DecisionReason.BELOW_THRESHOLD);
+        when(transactionEvaluationRepository.findTransactionEvaluationByTransaction_TransactionId(TRANSACTION_ID))
+                .thenReturn(Optional.of(evaluation));
+
+        TransactionEvaluationDto result = queryService.getTransactionEvaluation(TRANSACTION_ID);
+
+        assertEquals(100L, result.getFraudThresholdApplied().longValue());
+        assertEquals(80L, result.getFraudScore().longValue());
+        assertFalse(result.isFlagged());
+        assertEquals(DecisionReason.BELOW_THRESHOLD, result.getDecisionReason());
+    }
+
+    @Test
+    void shouldPreserveNullThresholdForLegacyEvaluation() {
+        evaluation.setFraudThresholdApplied(null);
+        when(transactionEvaluationRepository.findTransactionEvaluationByTransaction_TransactionId(TRANSACTION_ID))
+                .thenReturn(Optional.of(evaluation));
+
+        TransactionEvaluationDto result = queryService.getTransactionEvaluation(TRANSACTION_ID);
+
+        assertNull(result.getFraudThresholdApplied());
+        assertTrue(result.isFlagged());
+        assertEquals(DecisionReason.SCORE_THRESHOLD_EXCEEDED, result.getDecisionReason());
     }
 
     @Test
